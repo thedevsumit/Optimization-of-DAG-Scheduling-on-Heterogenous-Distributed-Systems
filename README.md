@@ -78,4 +78,4 @@ D. Senapati, A. Sarkar, C. Karfa. *HMDS: A Makespan Minimizing DAG Scheduler for
 
 ## Author
 
-Sumit Kumar, Dr. B.R. Ambedkar NIT Jalandhar.
+Sumit Kumar, Lovepreet Singh Dr. B.R. Ambedkar NIT Jalandhar.
