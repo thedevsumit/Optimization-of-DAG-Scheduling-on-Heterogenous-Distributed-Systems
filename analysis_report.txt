@@ -1,0 +1,270 @@
+
+================ SELF-CHECKS (8 ALGORITHMS) ================
+HEFT         invalid schedules: 0
+PEFT         invalid schedules: 0
+PALG         invalid schedules: 0
+PPTS         invalid schedules: 0
+PSLS         invalid schedules: 0
+HMDS_Bl      invalid schedules: 0
+HMDS         invalid schedules: 0
+CPA_HS       invalid schedules: 0
+SLR < 1 violations: 0 | HMDS > HMDS_Bl: 0 | CPA_HS > HMDS_Bl: 0
+ALL CHECKS PASSED
+
+
+################ SUITE: RANDOM DAGs ################
+
+--- Pairwise makespan comparison (Better% / Equal% / Worse% of ROW vs COLUMN), n=150000 ---
+          HEFT               PEFT               PALG               PPTS               PSLS               HMDS_Bl            HMDS               CPA_HS             
+------------------------------------------------------------------------------------------------------------------------------------------------------------------
+CPA_HS    83.9/5.5/10.6      88.6/10.7/0.7      83.8/9.3/6.8       87.4/10.1/2.5      72.0/12.3/15.7     86.0/14.0/0.0      62.8/32.2/5.0      -                  
+HMDS      70.1/4.8/25.1      78.2/14.6/7.2      70.0/8.5/21.5      76.6/9.2/14.2      56.2/13.9/30.0     79.6/20.4/0.0      -                  5.0/32.2/62.8      
+HMDS_Bl   40.7/4.0/55.3      30.0/34.8/35.1     37.8/8.0/54.1      44.3/8.8/46.8      20.1/17.5/62.4     -                  0.0/20.4/79.6      0.0/14.0/86.0      
+PSLS      61.2/4.3/34.6      66.5/16.4/17.1     59.7/6.9/33.4      63.3/8.3/28.4      -                  62.4/17.5/20.1     30.0/13.9/56.2     15.7/12.3/72.0     
+PPTS      42.0/8.6/49.5      43.5/12.1/44.4     38.3/9.2/52.4      -                  28.4/8.3/63.3      46.8/8.8/44.3      14.2/9.2/76.6      2.5/10.1/87.4      
+PALG      46.7/9.9/43.4      54.2/6.4/39.4      -                  52.4/9.2/38.3      33.4/6.9/59.7      54.1/8.0/37.8      21.5/8.5/70.0      6.8/9.3/83.8       
+PEFT      41.5/5.6/52.8      -                  39.4/6.4/54.2      44.4/12.1/43.5     17.1/16.4/66.5     35.1/34.8/30.0     7.2/14.6/78.2      0.7/10.7/88.6      
+HEFT      -                  52.8/5.6/41.5      43.4/9.9/46.7      49.5/8.6/42.0      34.6/4.3/61.2      55.3/4.0/40.7      25.1/4.8/70.1      10.6/5.5/83.9      
+
+====== CPA_HS vs ALL 7 PAPER ALGORITHMS [RANDOM DAGs, n=150000] ======
+Baseline  Better%  Equal%   Worse%   AvgSLR      SLR red.(%)  AIS Eq.7(%)   sign-test p
+--------------------------------------------------------------------------------------
+HEFT       83.9      5.5     10.6    3.9031      9.50         10.49         0.00e+000
+PEFT       88.6     10.7      0.7    3.8779      8.91         9.78          0.00e+000
+PALG       83.8      9.3      6.8    3.8846      9.07         9.97          0.00e+000
+PPTS       87.4     10.1      2.5    3.9230      9.95         11.06         0.00e+000
+PSLS       72.0     12.3     15.7    3.6578      3.43         3.55          0.00e+000
+HMDS_Bl    86.0     14.0      0.0    3.9268      10.04        11.16         0.00e+000
+HMDS       62.8     32.2      5.0    3.6799      4.01         4.17          0.00e+000
+--------------------------------------------------------------------------------------
+CPA_HS average SLR = 3.5325   (SLR red. = (SLR_base-SLR_cpa)/SLR_base ; AIS Eq.7 of the paper = (SLR_base-SLR_cpa)/SLR_cpa)
+
+-- Average SLR vs number of tasks |V| (lower is better) --
+V       HEFT      PEFT      PALG      PPTS      PSLS      HMDS_Bl   HMDS      CPA_HS    n       CPA_HS-vs-HMDS gain%
+10      3.533     3.339     3.411     3.384     3.110     3.333     3.188     3.086     29840   3.20
+20      3.824     3.769     3.793     3.817     3.547     3.806     3.541     3.403     30111   3.90
+30      3.955     3.956     3.957     4.004     3.740     4.016     3.703     3.562     29960   3.81
+40      4.022     4.071     4.045     4.114     3.855     4.140     3.867     3.700     29901   4.32
+50      4.177     4.251     4.213     4.293     4.032     4.335     4.095     3.906     30188   4.61
+
+-- Average SLR vs number of processors |P| (lower is better) --
+P       HEFT      PEFT      PALG      PPTS      PSLS      HMDS_Bl   HMDS      CPA_HS    n       CPA_HS-vs-HMDS gain%
+4       2.647     2.665     2.627     2.666     2.554     2.733     2.546     2.433     37557   4.46
+8       3.076     3.078     3.059     3.101     2.919     3.127     2.930     2.811     37549   4.07
+16      4.046     4.015     4.030     4.067     3.780     4.056     3.810     3.662     37496   3.87
+32      5.852     5.762     5.829     5.867     5.385     5.799     5.442     5.232     37398   3.86
+
+-- Average SLR vs CCR (lower is better) --
+CCR     HEFT      PEFT      PALG      PPTS      PSLS      HMDS_Bl   HMDS      CPA_HS    n       CPA_HS-vs-HMDS gain%
+0.1     1.369     1.386     1.364     1.363     1.384     1.388     1.346     1.327     30046   1.43
+0.5     2.203     2.217     2.197     2.205     2.165     2.202     2.108     2.074     30076   1.61
+1       3.170     3.192     3.182     3.209     3.058     3.174     3.002     2.939     30045   2.09
+2       4.752     4.752     4.749     4.808     4.482     4.769     4.461     4.314     29897   3.29
+5       8.042     7.862     7.952     8.052     7.219     8.122     7.503     7.027     29936   6.35
+
+-- Average SLR vs heterogeneity beta (lower is better) --
+beta    HEFT      PEFT      PALG      PPTS      PSLS      HMDS_Bl   HMDS      CPA_HS    n       CPA_HS-vs-HMDS gain%
+0.1     2.099     2.142     2.101     2.155     2.065     2.174     2.065     2.004     30027   2.97
+0.25    2.559     2.599     2.560     2.622     2.485     2.636     2.483     2.398     29824   3.40
+0.5     3.912     3.907     3.902     3.951     3.686     3.953     3.701     3.553     30041   3.99
+0.75    5.113     5.033     5.077     5.099     4.715     5.095     4.759     4.555     30173   4.28
+1       5.823     5.699     5.774     5.779     5.330     5.767     5.383     5.144     29935   4.45
+
+-- Average SLR vs shape alpha (lower is better) --
+alpha   HEFT      PEFT      PALG      PPTS      PSLS      HMDS_Bl   HMDS      CPA_HS    n       CPA_HS-vs-HMDS gain%
+0.5     3.603     3.417     3.516     3.454     3.297     3.445     3.233     3.136     49941   2.98
+1       3.932     3.901     3.911     3.937     3.690     3.960     3.693     3.532     50041   4.34
+2       4.173     4.316     4.226     4.377     3.987     4.375     4.114     3.928     50018   4.51
+
+-- Mean run-time, RANDOM DAGs (microseconds; single-instance wall time) --
+Algo      Mean us       Slowdown vs Bl  Mean nodes
+HEFT      43.7          0.15            30
+PEFT      211.5         0.75            30
+PALG      276.6         0.97            30
+PPTS      229.8         0.81            30
+PSLS      264.4         0.93            30
+HMDS_Bl   283.7         1.00            31
+HMDS      18632.7       65.67           19572
+CPA_HS    20545.1       72.41           20741
+
+
+################ SUITE: GAUSSIAN ELIMINATION ################
+
+====== CPA_HS vs ALL 7 PAPER ALGORITHMS [GAUSSIAN ELIMINATION, n=1000] ======
+Baseline  Better%  Equal%   Worse%   AvgSLR      SLR red.(%)  AIS Eq.7(%)   sign-test p
+--------------------------------------------------------------------------------------
+HEFT       93.0      4.1      2.9    3.4749      14.72        17.27         9.28e-234
+PEFT       87.4     11.4      1.2    3.2837      9.76         10.81         1.78e-240
+PALG       88.7      7.5      3.8    3.3977      12.79        14.66         3.37e-211
+PPTS       87.7     10.0      2.3    3.2779      9.60         10.62         6.27e-226
+PSLS       78.1     17.4      4.5    3.2342      8.38         9.14          2.15e-174
+HMDS_Bl    79.5     20.5      0.0    3.3243      10.86        12.18         9.60e-240
+HMDS       55.1     40.9      4.0    3.0658      3.35         3.46          6.17e-116
+--------------------------------------------------------------------------------------
+CPA_HS average SLR = 2.9633   (SLR red. = (SLR_base-SLR_cpa)/SLR_base ; AIS Eq.7 of the paper = (SLR_base-SLR_cpa)/SLR_cpa)
+
+-- Average SLR vs number of tasks |V| (lower is better) --
+V       HEFT      PEFT      PALG      PPTS      PSLS      HMDS_Bl   HMDS      CPA_HS    n       CPA_HS-vs-HMDS gain%
+20      3.380     3.142     3.291     3.161     3.089     3.188     2.960     2.846     200     3.87
+27      3.399     3.219     3.305     3.268     3.163     3.243     2.990     2.887     200     3.45
+35      3.432     3.260     3.324     3.218     3.231     3.310     3.025     2.939     200     2.83
+44      3.632     3.451     3.585     3.392     3.377     3.455     3.183     3.076     200     3.37
+54      3.531     3.346     3.483     3.352     3.310     3.425     3.171     3.069     200     3.24
+
+-- Average SLR vs number of processors |P| (lower is better) --
+P       HEFT      PEFT      PALG      PPTS      PSLS      HMDS_Bl   HMDS      CPA_HS    n       CPA_HS-vs-HMDS gain%
+4       2.064     2.000     2.038     1.995     1.978     2.061     1.907     1.839     250     3.55
+8       2.620     2.485     2.528     2.506     2.469     2.515     2.350     2.293     250     2.43
+16      3.716     3.521     3.607     3.528     3.465     3.556     3.263     3.163     250     3.08
+32      5.500     5.128     5.417     5.082     5.024     5.165     4.743     4.558     250     3.90
+
+-- Average SLR vs CCR (lower is better) --
+CCR     HEFT      PEFT      PALG      PPTS      PSLS      HMDS_Bl   HMDS      CPA_HS    n       CPA_HS-vs-HMDS gain%
+0.1     1.282     1.275     1.275     1.272     1.271     1.281     1.265     1.260     200     0.40
+0.5     2.202     2.077     2.119     2.080     2.045     2.051     2.005     1.995     200     0.50
+1       3.037     2.841     2.900     2.864     2.790     2.831     2.689     2.656     200     1.23
+2       4.355     4.032     4.204     4.085     3.978     4.050     3.750     3.618     200     3.52
+5       6.500     6.192     6.492     6.089     6.087     6.408     5.621     5.289     200     5.92
+
+-- Average SLR vs heterogeneity beta (lower is better) --
+beta    HEFT      PEFT      PALG      PPTS      PSLS      HMDS_Bl   HMDS      CPA_HS    n       CPA_HS-vs-HMDS gain%
+0.1     1.535     1.524     1.529     1.532     1.513     1.556     1.472     1.434     200     2.60
+0.25    2.035     1.992     2.024     1.992     1.973     2.032     1.897     1.838     200     3.11
+0.5     3.584     3.399     3.472     3.349     3.336     3.412     3.136     3.050     200     2.73
+0.75    4.896     4.514     4.714     4.563     4.453     4.609     4.234     4.074     200     3.78
+1       5.323     4.989     5.250     4.953     4.895     5.013     4.589     4.420     200     3.70
+
+-- Mean run-time, GAUSSIAN ELIMINATION (microseconds; single-instance wall time) --
+Algo      Mean us       Slowdown vs Bl  Mean nodes
+HEFT      33.8          0.15            36
+PEFT      183.3         0.81            36
+PALG      219.1         0.97            36
+PPTS      197.6         0.87            36
+PSLS      227.7         1.01            36
+HMDS_Bl   226.6         1.00            37
+HMDS      9354.2        41.29           17631
+CPA_HS    13298.0       58.70           20002
+
+
+################ SUITE: GAUSSIAN ELIMINATION (large) ################
+
+====== CPA_HS vs ALL 7 PAPER ALGORITHMS [GAUSSIAN ELIMINATION (large), n=108] ======
+Baseline  Better%  Equal%   Worse%   AvgSLR      SLR red.(%)  AIS Eq.7(%)   sign-test p
+--------------------------------------------------------------------------------------
+HEFT       98.1      0.0      1.9    1.9419      6.64         7.12          3.63e-029
+PEFT       98.1      0.9      0.9    1.8712      3.12         3.22          1.33e-030
+PALG       95.4      0.0      4.6    1.8941      4.29         4.48          7.21e-025
+PPTS       95.4      1.9      2.8    1.8775      3.44         3.56          4.90e-027
+PSLS       87.0      2.8     10.2    1.8608      2.58         2.64          1.39e-017
+HMDS_Bl    96.3      3.7      0.0    1.9721      8.07         8.78          9.86e-032
+HMDS       87.0     10.2      2.8    1.9210      5.63         5.96          1.92e-024
+--------------------------------------------------------------------------------------
+CPA_HS average SLR = 1.8129   (SLR red. = (SLR_base-SLR_cpa)/SLR_base ; AIS Eq.7 of the paper = (SLR_base-SLR_cpa)/SLR_cpa)
+
+-- Average SLR vs number of tasks |V| (lower is better) --
+V       HEFT      PEFT      PALG      PPTS      PSLS      HMDS_Bl   HMDS      CPA_HS    n       CPA_HS-vs-HMDS gain%
+54      1.893     1.775     1.817     1.785     1.760     1.820     1.754     1.729     18      1.45
+77      1.855     1.797     1.824     1.808     1.789     1.856     1.807     1.744     18      3.49
+1e+002  1.943     1.864     1.872     1.860     1.847     1.947     1.894     1.795     18      5.23
+1.4e+0021.911     1.839     1.870     1.860     1.842     1.967     1.914     1.788     18      6.60
+1.7e+0021.999     1.943     1.970     1.934     1.933     2.089     2.041     1.881     18      7.85
+2.1e+0022.051     2.010     2.013     2.018     1.994     2.154     2.115     1.941     18      8.24
+
+-- Average SLR vs number of processors |P| (lower is better) --
+P       HEFT      PEFT      PALG      PPTS      PSLS      HMDS_Bl   HMDS      CPA_HS    n       CPA_HS-vs-HMDS gain%
+4       1.775     1.755     1.760     1.747     1.758     1.921     1.850     1.684     54      8.99
+8       2.108     1.987     2.029     2.008     1.964     2.023     1.992     1.942     54      2.50
+
+-- Average SLR vs CCR (lower is better) --
+CCR     HEFT      PEFT      PALG      PPTS      PSLS      HMDS_Bl   HMDS      CPA_HS    n       CPA_HS-vs-HMDS gain%
+0.5     1.942     1.871     1.894     1.877     1.861     1.972     1.921     1.813     108     5.63
+
+-- Average SLR vs heterogeneity beta (lower is better) --
+beta    HEFT      PEFT      PALG      PPTS      PSLS      HMDS_Bl   HMDS      CPA_HS    n       CPA_HS-vs-HMDS gain%
+0.75    1.942     1.871     1.894     1.877     1.861     1.972     1.921     1.813     108     5.63
+
+-- Mean run-time, GAUSSIAN ELIMINATION (large) (microseconds; single-instance wall time) --
+Algo      Mean us       Slowdown vs Bl  Mean nodes
+HEFT      82.7          0.27            125
+PEFT      281.3         0.92            125
+PALG      314.1         1.03            125
+PPTS      255.3         0.83            125
+PSLS      428.0         1.40            125
+HMDS_Bl   306.3         1.00            126
+HMDS      31028.1       101.31          125099
+CPA_HS    49486.9       161.58          124006
+
+
+################ SUITE: EPIGENOMICS ################
+
+====== CPA_HS vs ALL 7 PAPER ALGORITHMS [EPIGENOMICS, n=1000] ======
+Baseline  Better%  Equal%   Worse%   AvgSLR      SLR red.(%)  AIS Eq.7(%)   sign-test p
+--------------------------------------------------------------------------------------
+HEFT       96.4      2.0      1.6    3.5445      15.82        18.80         6.09e-261
+PEFT       93.0      6.3      0.7    3.3691      11.44        12.92         2.13e-265
+PALG       91.3      6.0      2.7    3.3928      12.06        13.72         2.63e-231
+PPTS       92.3      5.8      1.9    3.3539      11.04        12.41         1.21e-244
+PSLS       86.1      9.1      4.8    3.2236      7.44         8.04          1.14e-193
+HMDS_Bl    89.4     10.6      0.0    3.3937      12.08        13.74         1.51e-269
+HMDS       62.6     31.1      6.3    3.0777      3.06         3.16          1.51e-117
+--------------------------------------------------------------------------------------
+CPA_HS average SLR = 2.9836   (SLR red. = (SLR_base-SLR_cpa)/SLR_base ; AIS Eq.7 of the paper = (SLR_base-SLR_cpa)/SLR_cpa)
+
+-- Average SLR vs number of tasks |V| (lower is better) --
+V       HEFT      PEFT      PALG      PPTS      PSLS      HMDS_Bl   HMDS      CPA_HS    n       CPA_HS-vs-HMDS gain%
+28      3.402     3.177     3.251     3.213     3.086     3.193     2.958     2.872     200     2.88
+32      3.420     3.222     3.281     3.216     3.112     3.233     2.969     2.884     200     2.88
+36      3.681     3.501     3.529     3.481     3.317     3.568     3.164     3.095     200     2.20
+40      3.688     3.467     3.474     3.439     3.301     3.493     3.172     3.043     200     4.06
+44      3.531     3.479     3.429     3.420     3.302     3.480     3.125     3.024     200     3.24
+
+-- Average SLR vs number of processors |P| (lower is better) --
+P       HEFT      PEFT      PALG      PPTS      PSLS      HMDS_Bl   HMDS      CPA_HS    n       CPA_HS-vs-HMDS gain%
+4       2.483     2.484     2.439     2.489     2.409     2.515     2.298     2.212     250     3.74
+8       2.826     2.741     2.736     2.724     2.633     2.799     2.507     2.418     250     3.54
+16      3.654     3.428     3.473     3.435     3.271     3.432     3.141     3.040     250     3.22
+32      5.214     4.823     4.923     4.767     4.582     4.828     4.365     4.264     250     2.31
+
+-- Average SLR vs CCR (lower is better) --
+CCR     HEFT      PEFT      PALG      PPTS      PSLS      HMDS_Bl   HMDS      CPA_HS    n       CPA_HS-vs-HMDS gain%
+0.1     1.359     1.370     1.349     1.350     1.369     1.380     1.329     1.313     200     1.20
+0.5     2.189     2.071     2.082     2.100     2.058     2.078     1.977     1.957     200     1.05
+1       2.903     2.720     2.754     2.739     2.665     2.711     2.510     2.459     200     2.05
+2       4.043     3.807     3.841     3.781     3.696     3.816     3.441     3.332     200     3.15
+5       7.229     6.877     6.938     6.800     6.330     6.984     6.132     5.857     200     4.47
+
+-- Average SLR vs heterogeneity beta (lower is better) --
+beta    HEFT      PEFT      PALG      PPTS      PSLS      HMDS_Bl   HMDS      CPA_HS    n       CPA_HS-vs-HMDS gain%
+0.1     1.805     1.790     1.790     1.820     1.761     1.798     1.658     1.626     200     1.89
+0.25    2.254     2.234     2.196     2.240     2.163     2.255     2.026     1.971     200     2.73
+0.5     3.569     3.455     3.406     3.448     3.271     3.482     3.135     3.029     200     3.37
+0.75    4.779     4.469     4.527     4.374     4.236     4.501     4.046     3.936     200     2.70
+1       5.317     4.898     5.046     4.887     4.687     4.932     4.524     4.355     200     3.74
+
+-- Mean run-time, EPIGENOMICS (microseconds; single-instance wall time) --
+Algo      Mean us       Slowdown vs Bl  Mean nodes
+HEFT      35.4          0.20            36
+PEFT      121.8         0.70            36
+PALG      170.5         0.98            36
+PPTS      163.2         0.94            36
+PSLS      184.8         1.07            36
+HMDS_Bl   173.1         1.00            37
+HMDS      8183.9        47.29           14331
+CPA_HS    12111.7       69.98           18072
+
+
+====== SUMMARY: AVERAGE SLR ACROSS SUITES (LOWER IS BETTER) ======
+Algorithm   random(150000)    ge(1000)          gelarge(108)      epi(1000)         
+------------------------------------------------------------------------------------
+HEFT        3.9031            3.4749            1.9419            3.5445            
+PEFT        3.8779            3.2837            1.8712            3.3691            
+PALG        3.8846            3.3977            1.8941            3.3928            
+PPTS        3.9230            3.2779            1.8775            3.3539            
+PSLS        3.6578            3.2342            1.8608            3.2236            
+HMDS_Bl     3.9268            3.3243            1.9721            3.3937            
+HMDS        3.6799            3.0658            1.9210            3.0777            
+CPA_HS      3.5325            2.9633            1.8129            2.9836            
+suite random: CPA_HS vs HMDS W/T/L = 94204/48361/7435
+suite ge: CPA_HS vs HMDS W/T/L = 551/409/40
+suite gelarge: CPA_HS vs HMDS W/T/L = 94/11/3
+suite epi: CPA_HS vs HMDS W/T/L = 626/311/63
