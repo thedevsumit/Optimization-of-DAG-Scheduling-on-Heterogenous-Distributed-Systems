@@ -44,10 +44,12 @@ void HMDSEngine::prepare() {
 void HMDSEngine::rec(int idx) {
     if (stop) return;
     if (firstDone && nodes >= budget) { stop = true; return; }
-    if (firstDone && deadline_us > 0 && (nodes & 63) == 0 &&
-        chrono::duration<double, micro>(chrono::steady_clock::now() - t_begin).count() >= deadline_us) {
-        stop = true; return;
+   if (firstDone && deadline_us >= 0.0 &&
+    ((deadline_us < 500.0 && (nodes & 7) == 0) || (nodes & 63) == 0) &&
+    chrono::duration<double, micro>(chrono::steady_clock::now() - t_begin).count() >= deadline_us) {
+    stop = true; return;
     }
+
     ++nodes;
     if (idx == g.V) {
         double ms = *max_element(aft.begin(), aft.end());
