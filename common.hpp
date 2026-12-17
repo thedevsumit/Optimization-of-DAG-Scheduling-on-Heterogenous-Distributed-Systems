@@ -342,7 +342,7 @@ struct HMDSEngine {
     bool firstDone = false, stop = false;
     long long nodes = 0, budget = 0;
     ScheduleResult best;
-    double deadline_us = 0;
+    double deadline_us = -1;
     chrono::steady_clock::time_point t_begin;
 
     HMDSEngine(const DAG& g_, const Cfg& c_) : g(g_), c(c_) {}
