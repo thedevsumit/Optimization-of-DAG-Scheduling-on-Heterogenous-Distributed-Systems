@@ -79,7 +79,7 @@ ScheduleResult run_CPA_HS(const DAG& g, long long capT, int ops_base, double lam
     try_seed(ord_avgW, pft_unscaled, true, 1);
     try_seed(ord_hmds, pft_unscaled, true, 2);
     try_seed(ord_hmds, pft_scaled,   true, 2);
-    try_seed(ord_hmds, pft_scaled,   false, 2); // Guarantees CPA_HS <= HMDS_Bl (0.0% worse)
+    try_seed(ord_hmds, pft_scaled,   false, 2); // Seed 5 reproduces HMDS_Bl up to tie-breaking when capT >= 5.
 
     vector<int> primary_order = (best_ord_id == 0) ? ord_minW : (best_ord_id == 1 ? ord_avgW : ord_hmds);
     vector<int> secondary_order = (best_ord_id == 2) ? ord_minW : ord_hmds;
