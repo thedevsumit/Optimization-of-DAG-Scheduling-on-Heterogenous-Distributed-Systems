@@ -4,7 +4,7 @@ CPA-HS is a bounded-search static scheduler that maps a task DAG onto heterogene
 
 1. **Admissible lower bound kept intact.** HMDS rescales its predicted-finish-time (PFT) table to repair rank order, which breaks the lower-bound property used for pruning. CPA-HS keeps the unscaled table for pruning and repairs only the priority keys.
 2. **Idle-slot insertion.** Tasks can be placed into idle gaps on a processor instead of only appended at the end.
-3. **Multi-order seed portfolio.** Five greedy schedules (three task orderings, with and without insertion) give a strong starting incumbent. One seed reproduces HMDS-Bl, so CPA-HS is never worse than HMDS-Bl by construction.
+3. **Multi-order seed portfolio.** Five greedy schedules (three task orderings, with and without insertion) give a strong starting incumbent. One seed reproduces HMDS-Bl, so CPA-HS empirically matches or beats HMDS-Bl for all $\capT \ge 5$ (up to tie-breaking; smaller budgets skip Seed 5).
 4. **Three-stage, critical-path-guided DFBB** under a fixed node budget `capT * |V|`:
    - Stage 1: ACP-focused (wider branching and tolerance on the traced critical chain, tail pruning)
    - Stage 2: uniform search with tolerance lambda + 1%
