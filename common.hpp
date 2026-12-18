@@ -353,24 +353,23 @@ struct HMDSEngine {
 // ----------------------------------------------------------------------------
 // Function Declarations for the 8 Algorithms
 // ----------------------------------------------------------------------------
-// Student 1:
+
 ScheduleResult run_HEFT(const DAG& g);
 ScheduleResult run_PALG(const DAG& g);
 
-// Student 2:
+
 ScheduleResult run_PEFT(const DAG& g);
 ScheduleResult run_PSLS(const DAG& g);
 
-// Student 3:
+
 ScheduleResult run_PPTS(const DAG& g);
 
-// Student 4:
 Cfg cfg_hmds_bl(long long cap);
 Cfg cfg_hmds(long long cap);
 ScheduleResult run_HMDS_Bl(const DAG& g, long long capT);
 ScheduleResult run_HMDS(const DAG& g, long long capT, double deadline_us = -1.0);
 
-// Student 5:
+
 ScheduleResult run_CPA_HS(const DAG& g, long long capT, int ops_base = 2, double lam_base = 5.0);
 
 #endif // COMMON_HPP
