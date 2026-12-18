@@ -53,8 +53,10 @@ ScheduleResult run_CPA_HS(const DAG& g, long long capT, int ops_base, double lam
 
         key_hmds[u] = avg_s;
         if (hasSucc && key_hmds[u] < msr_hmds) {
-            double scale = (msr_hmds + delta) / key_hmds[u];
-            for (int p = 0; p < g.P; ++p) pft_scaled[u][p] *= scale;
+            if (key_hmds[u] > 1e-12) {
+                double scale = (msr_hmds + delta) / key_hmds[u];
+                for (int p = 0; p < g.P; ++p) pft_scaled[u][p] *= scale;
+            }
             key_hmds[u] = msr_hmds + delta;
         }
     }
@@ -79,7 +81,7 @@ ScheduleResult run_CPA_HS(const DAG& g, long long capT, int ops_base, double lam
     try_seed(ord_avgW, pft_unscaled, true, 1);
     try_seed(ord_hmds, pft_unscaled, true, 2);
     try_seed(ord_hmds, pft_scaled,   true, 2);
-    try_seed(ord_hmds, pft_scaled,   false, 2); // Seed 5 reproduces HMDS_Bl up to tie-breaking when capT >= 5.
+    try_seed(ord_hmds, pft_scaled,   false, 2); // Reproduces HMDS_Bl up to tie-breaking when capT >= 5
 
     vector<int> primary_order = (best_ord_id == 0) ? ord_minW : (best_ord_id == 1 ? ord_avgW : ord_hmds);
     vector<int> secondary_order = (best_ord_id == 2) ? ord_minW : ord_hmds;
@@ -92,6 +94,7 @@ ScheduleResult run_CPA_HS(const DAG& g, long long capT, int ops_base, double lam
             onAcp[cur] = 1;
             int nxt = -1;
             for (auto& pr : g.rev_adj[cur]) {
+                if (onAcp[pr.first]) continue;
                 double arr = s.aft[pr.first] + g.comm_cost(s.proc[pr.first], s.proc[cur], pr.second);
                 if (fabs(arr - s.ast[cur]) <= 1e-6 * max(1.0, s.ast[cur])) {
                     nxt = pr.first;
@@ -100,7 +103,7 @@ ScheduleResult run_CPA_HS(const DAG& g, long long capT, int ops_base, double lam
             }
             if (nxt == -1) {
                 for (int v = 0; v < g.V; ++v)
-                    if (v != cur && s.proc[v] == s.proc[cur] &&
+                    if (!onAcp[v] && s.proc[v] == s.proc[cur] &&
                         fabs(s.aft[v] - s.ast[cur]) <= 1e-6 * max(1.0, s.ast[cur])) {
                         nxt = v;
                         break;
@@ -118,7 +121,6 @@ ScheduleResult run_CPA_HS(const DAG& g, long long capT, int ops_base, double lam
     struct Cand { int p; double est, eft, oeft; };
 
     auto run_dfbb_stage = [&](const vector<int>& ord,
-                              const vector<vector<double>>& guide_pft,
                               bool acp_focused,
                               int base_ops,
                               double base_lambda,
@@ -139,7 +141,7 @@ ScheduleResult run_CPA_HS(const DAG& g, long long capT, int ops_base, double lam
                     best.proc = proc;
                     best.ast = ast;
                     best.aft = aft;
-                    updateAcp(best);
+                    if (acp_focused) updateAcp(best);
                 }
                 return;
             }
@@ -151,7 +153,7 @@ ScheduleResult run_CPA_HS(const DAG& g, long long capT, int ops_base, double lam
                 if (rdy + g.W[u][p] + pft_unscaled[u][p] >= msl - 1e-9) { cs[p] = {p, INF, INF, INF}; continue; }
                 double est = est_insertion_from(slots[p], rdy, g.W[u][p]);
                 double eft = est + g.W[u][p];
-                cs[p] = {p, est, eft, eft + guide_pft[u][p]};
+                cs[p] = {p, est, eft, eft + pft_unscaled[u][p]};
             }
 
             int lim = base_ops;
@@ -174,10 +176,10 @@ ScheduleResult run_CPA_HS(const DAG& g, long long capT, int ops_base, double lam
                 swap(cs[i], cs[m]);
             }
 
+            if (cs[0].oeft >= INF) return;
             double limit = cs[0].oeft * (1.0 + lam / 100.0);
             for (int i = 0; i < lim; ++i) {
-                double lb = cs[i].eft + pft_unscaled[u][cs[i].p];
-                if (lb >= msl - 1e-9) continue;
+                if (cs[i].oeft >= msl - 1e-9) break;
                 if (i > 0 && cs[i].oeft > limit + 1e-9) break;
 
                 int p = cs[i].p;
@@ -194,15 +196,15 @@ ScheduleResult run_CPA_HS(const DAG& g, long long capT, int ops_base, double lam
     };
 
     long long stage1_cap = max((long long)g.V * 8, (total_budget * 60) / 100);
-    run_dfbb_stage(primary_order, pft_unscaled, true, ops_base, lam_base, min(total_budget, stage1_cap));
+    run_dfbb_stage(primary_order, true, ops_base, lam_base, min(total_budget, stage1_cap));
 
     if (nodes_used < total_budget) {
         long long stage2_cap = max(nodes_used, (total_budget * 85) / 100);
-        run_dfbb_stage(primary_order, pft_unscaled, false, ops_base, lam_base + 1.0, min(total_budget, stage2_cap));
+        run_dfbb_stage(primary_order, false, ops_base, lam_base + 1.0, min(total_budget, stage2_cap));
     }
 
     if (nodes_used < total_budget) {
-        run_dfbb_stage(secondary_order, pft_unscaled, false, ops_base, lam_base, total_budget);
+        run_dfbb_stage(secondary_order, false, ops_base, lam_base, total_budget);
     }
 
     best.nodes = nodes_used;

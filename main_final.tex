@@ -1,0 +1,1044 @@
+\documentclass[journal]{IEEEtran}
+
+% ---------------------------------------------------------------- packages
+\usepackage{iftex}
+\ifTUTeX
+  \usepackage{fontspec}
+  \usepackage[english, bidi=basic, provide=*]{babel}
+  \babelprovide[import, onchar=ids fonts]{english}
+  \babelfont{rm}{Noto Serif}
+  \babelfont{sf}{Noto Sans}
+\else
+  \usepackage[english]{babel}
+\fi
+
+\usepackage{amsmath,amssymb,amsfonts}
+\interdisplaylinepenalty=2500
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\raggedbottom
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric, calc, fit, patterns}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{placeins}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+
+% Relax float placement so tables/figures stay before References
+\renewcommand{\topfraction}{0.95}
+\renewcommand{\dbltopfraction}{0.95}
+\renewcommand{\textfraction}{0.05}
+\renewcommand{\floatpagefraction}{0.75}
+\renewcommand{\dblfloatpagefraction}{0.75}
+
+% ---------------------------------------------------------------- palette
+\definecolor{cpaBlue}{RGB}{27, 79, 114}
+\definecolor{cpaTeal}{RGB}{20, 143, 119}
+\definecolor{cpaGold}{RGB}{212, 172, 13}
+\definecolor{cpaRed}{RGB}{176, 58, 46}
+\definecolor{cpaPurple}{RGB}{125, 60, 152}
+\definecolor{cpaGray}{RGB}{235, 237, 239}
+
+% ---------------------------------------------------------------- macros
+\newcommand{\PFTu}{\mathrm{PFT}_u}
+\newcommand{\PFTs}{\mathrm{PFT}_s}
+\newcommand{\pftu}{\overline{\mathrm{pft}}_u}
+\newcommand{\pfts}{\overline{\mathrm{pft}}_s}
+\newcommand{\OEFT}{\mathrm{OEFT}}
+\newcommand{\ACP}{\mathrm{ACP}}
+\newcommand{\MS}{\mathrm{MS}}
+\newcommand{\capT}{\mathrm{capT}}
+\newcommand{\nused}{n_{\mathrm{used}}}
+\newcommand{\Oh}{\mathcal{O}_{h}}
+\newcommand{\OminW}{\mathcal{O}_{\min W}}
+\newcommand{\OavgW}{\mathcal{O}_{\mathrm{avg}W}}
+\newcommand{\Proc}{\mathcal{P}}
+
+\newtheorem{lemma}{Lemma}
+
+\title{CPA-HS: Critical Path Aware Hybrid Scheduling for Heterogeneous Distributed Systems}
+\author{Sumit Kumar and Lovepreet Singh%
+\thanks{S.~Kumar and L.~Singh are with the Department of Computer Science and Engineering, Dr.~B.~R.~Ambedkar National Institute of Technology, Jalandhar, Punjab 144008, India.}}
+\markboth{CPA-HS: Critical Path Aware Hybrid Scheduling}{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Static makespan minimization of Directed Acyclic Graphs (DAGs) on heterogeneous distributed processors is NP-complete, motivating hybrid schedulers that combine list heuristics with bounded state-space search. We present \textbf{CPA-HS} (Critical Path Aware Hybrid Scheduler), a deterministic bounded-effort heuristic built on the HMDS framework~\cite{senapati2021hmds}. CPA-HS addresses four structural limitations of HMDS: (i)~it decouples task prioritization from lower bounding, preserving the unscaled predicted-finish-time table ($\PFTu$) so that branch-and-bound pruning remains formally admissible while repairing only scalar priority keys; (ii)~it replaces append-only task placement with idle-slot insertion to reclaim communication-induced processor gaps; (iii)~it initializes the incumbent from a five-seed multi-order portfolio combining weight-aware and PFT-based orderings; and (iv)~it allocates a cumulative node budget $B = \capT\cdot|V|$ across a three-stage Depth-First Branch-and-Bound (DFBB) search that widens branching and tolerance selectively along the incumbent's dynamically updated actual critical path ($\ACP$) while applying tail pruning to late non-critical tasks. We provide a complete deterministic specification, a constructive counterexample to HMDS's scaled lower bound, asymptotic complexity upper bounds, and a 3-processor illustrative walkthrough reaching the verified global optimum. Across $150{,}000$ random DAGs, $1{,}000$ Gaussian Elimination, $108$ large Gaussian Elimination ($|V|$ up to $209$), and $1{,}000$ Epigenomics workflows, CPA-HS reduces average Schedule Length Ratio (SLR) below HMDS by $4.01\%$, $3.35\%$, $5.63\%$, and $3.06\%$, respectively, outperforming HMDS on $62.8\%$ of random DAGs ($32.2\%$ equal, $5.0\%$ worse). Under equal wall-clock time across budgets $\capT \in \{2^1,\dots,2^{12}\}$ on Gaussian Elimination ($n=500$) and Epigenomics ($n=500$), CPA-HS achieves lower average SLR at every budget and wins at $\capT=2^{10}$ on $57.0\%$ of Gaussian Elimination ($1.2\%$ worse) and $93.4\%$ of Epigenomics ($1.4\%$ worse), while a 4{,}000-DAG exact-seed ablation separately isolates idle-slot insertion, multi-order seeding, ACP widening, non-ACP tail pruning, and multi-stage search. We also transparently report baseline reproducibility discrepancies and small-budget ($\capT \le 2^2$) trade-offs.
+\end{abstract}
+
+\begin{IEEEkeywords}
+DAG scheduling, heterogeneous distributed systems, list scheduling, depth-first branch-and-bound, critical path, makespan minimization, idle-slot insertion.
+\end{IEEEkeywords}
+
+% =========================================================================
+\section{Introduction}
+\label{sec:intro}
+
+\IEEEPARstart{A}{pplications} in cyber-physical systems, scientific workflows, and edge/cloud computing are commonly modeled as Directed Acyclic Graphs (DAGs) whose vertices represent precedence-constrained tasks and whose weighted edges represent inter-task data transfers~\cite{topcuoglu2002heft,senapati2021hmds}. Mapping such DAGs statically onto fully connected heterogeneous processors to minimize the overall completion time (makespan) is strongly NP-complete~\cite{ullman1975np}. Lower makespans directly translate into higher control actuation rates in real-time embedded systems or larger slack windows for dynamic voltage and frequency scaling (DVFS) energy savings~\cite{senapati2021hmds}.
+
+Classic list schedulers such as HEFT~\cite{topcuoglu2002heft} and PEFT~\cite{arabnejad2014peft} construct schedules in polynomial time by assigning tasks sequentially in priority order, but their greedy processor selections cannot recover from myopic local decisions. To bridge greedy heuristics and exact optimization, Senapati, Sarkar, and Karfa~\cite{senapati2021hmds} introduced HMDS-Bl (a list scheduler using actual heterogeneous communication costs in a Predicted Finish Time table, $\mathrm{PFT}$) and HMDS, which extends HMDS-Bl with a bounded Depth-First Branch-and-Bound (DFBB) search governed by four pruning mechanisms: lower-bound pruning ($\mathrm{OEFT} < \mathrm{msl}$), a fixed processor branching cap ($\mathrm{ops}=2$), a uniform degradation tolerance ($\lambda=5\%$), and a runtime cap ($\capT=2^{10}$).
+
+A detailed analysis of HMDS reveals four structural bottlenecks that limit its schedule quality:
+\begin{enumerate}
+    \item \textbf{Inadmissible lower bound under MSR scaling:} When a task's average $\mathrm{PFT}$ falls below its maximum successor rank ($\mathrm{MSR}$), HMDS multiplies the entire $\mathrm{PFT}$ row by $\gamma = (\mathrm{MSR}+\delta)/\mathrm{rank}_{\mathrm{pft}} > 1$ to enforce precedence consistency. This row inflation violates HMDS's own Lemma~1 and Theorem~1~\cite{senapati2021hmds}, meaning $\mathrm{OEFT}$ is no longer guaranteed to be a valid lower bound on remaining makespan.
+    \item \textbf{Append-only idle-gap waste:} HMDS computes earliest start times strictly after a processor's last assigned task ($\mathrm{avail}[p]$). On communication-heavy or heterogeneous DAGs, tasks arriving later in the topological order cannot reclaim earlier idle gaps created by data-transfer waits.
+    \item \textbf{Single weight-blind task ordering:} HMDS searches exclusively along one fixed task order ($\Oh$) derived from average downstream $\mathrm{PFT}$ without incorporating a task's own execution time ($w_{\min}$ or $\overline{w}$), which can invert critical heterogeneous tasks.
+    \item \textbf{Uniform search effort:} Applying a uniform $(\mathrm{ops}=2,\lambda=5\%)$ policy spends equal branching budget on non-critical tail tasks and tight critical-path bottlenecks, often pruning optimal root or critical-chain alternatives just above the $5\%$ threshold.
+\end{enumerate}
+
+We address these four bottlenecks with \textbf{CPA-HS} (Critical Path Aware Hybrid Scheduler). The main contributions of this paper are:
+\begin{itemize}
+    \item \textbf{Decoupled admissible bounding:} We prove that keeping $\PFTu$ unscaled guarantees an admissible makespan lower bound under arbitrary schedules (including idle-slot insertion), give a constructive counterexample showing HMDS's scaled $\PFTs$ can prune the unique optimal schedule even when uncapped, and restrict precedence repair strictly to scalar priority keys.
+    \item \textbf{Insertion-enabled multi-order hybrid search:} We combine a five-seed portfolio (spanning $\OminW$, $\OavgW$, and $\Oh$) with a three-stage cumulative-budget DFBB search ($B = \capT\cdot|V|$) featuring dynamically updated single-path Actual Critical Path ($\ACP$) focusing ($1.5\lambda_0$, $\mathrm{ops}_0{+}1$ on $\ACP$ tasks; tail pruning at $\mathrm{idx} \ge \lfloor 2|V|/3 \rfloor$).
+    \item \textbf{Deterministic specification, complexity bounds, and walkthrough:} We specify every tie-breaker, numerical tolerance, edge-case guard, and asymptotic complexity upper bound, and trace CPA-HS against HEFT, PEFT, HMDS-Bl, HMDS, and uncapped HMDS on an 8-task, 3-processor DAG with verified global optimum.
+    \item \textbf{Large-scale evaluation, equal-time fairness, baseline audit, and component ablation:} We evaluate CPA-HS across $152{,}108$ DAGs (random, Gaussian Elimination, large Gaussian Elimination up to $|V|=209$, and Epigenomics) on a single Linux testbed, perform equal-wall-clock-time comparisons across seven budgets ($\capT \in \{2^1,\dots,2^{12}\}$) on both workflow suites, audit baseline discrepancies against~\cite{senapati2021hmds}, and conduct a 4{,}000-DAG exact-seed ablation separating idle-slot insertion, multi-order seeding, ACP widening, non-ACP tail pruning, and multi-stage search.
+\end{itemize}
+
+% =========================================================================
+\section{Related Work}
+\label{sec:related}
+
+Static DAG scheduling heuristics for heterogeneous platforms fall broadly into two families: polynomial-time list schedulers and guided state-space search heuristics.
+
+\textbf{List-based heuristics} execute a task prioritization phase followed by greedy processor selection. Topcuoglu et al.~\cite{topcuoglu2002heft} proposed HEFT (upward rank with insertion-based EFT selection) and CPOP (critical-path co-location); comparative studies confirmed HEFT's strong robustness across diverse DAG topologies~\cite{canon2008robustness}. To overcome HEFT's lack of downstream lookahead, Arabnejad and Barbosa~\cite{arabnejad2014peft} introduced PEFT, which precomputes an Optimistic Cost Table ($\mathrm{OCT}$) estimating minimum remaining cost under average communication latency and selects processors minimizing $\mathrm{EFT}+\mathrm{OCT}$. Subsequent list schedulers refined this lookahead mechanism: PALG~\cite{alebrahim2017palg} incorporated heterogeneity-aware task prioritization and lookahead processor selection; PPTS~\cite{djigal2019ppts} constructed a Predict Cost Matrix ($\mathrm{PCM}$) incorporating task execution costs inside the lookahead recurrence; and PSLS~\cite{zhao2019psls} performed a pre-scheduling pass to refine processor-specific finish-time estimates. HMDS-Bl~\cite{senapati2021hmds} replaced PEFT's average communication cost with actual link-specific bandwidth and startup costs inside its $\mathrm{PFT}$ table, pairing it with MSR row-scaling to maintain a static precedence-consistent order.
+
+\textbf{Guided state-space search schedulers} trade bounded extra computation for systematic recovery from greedy errors. Classical branch-and-bound and beam/anytime search methods explore partial schedules while pruning provably suboptimal or unpromising subtrees~\cite{lelis2013dfbb}. HMDS~\cite{senapati2021hmds} embeds HMDS-Bl as the leftmost path of a DFBB tree, using $\mathrm{OEFT}$ lower-bound pruning together with constant branching width ($\mathrm{ops}$), relative tolerance ($\lambda$), and a runtime cap ($\capT$). However, HMDS retains append-only placement, scales its bounding table during rank repair, searches only one priority order, and distributes branching uniformly across all tree depths. CPA-HS preserves HMDS's bounded-effort philosophy while fixing lower-bound admissibility, integrating idle-slot insertion, diversifying initial incumbents across multiple task orders, and concentrating search effort dynamically on the actual critical path.
+
+% =========================================================================
+\section{Problem Model and Notation}
+\label{sec:model}
+
+We use the system model of HMDS~\cite{senapati2021hmds}. The application is a DAG $G=(V,E)$ with a single entry and a single exit task; $\mathrm{succ}(u)$ and $\mathrm{pred}(u)$ denote the direct successors and predecessors of $u$. The platform has $|\Proc|$ fully connected heterogeneous processors. $W[u][p]>0$ is the WCET of task $u$ on processor $p$. Each edge $(u,v)$ carries $d_{uv}$ units of data, and the communication cost when $u$ runs on $p$ and $v$ on $r$ is
+\begin{equation*}
+c(u,v,p,r)=
+\begin{cases}
+0, & p=r,\\
+L_p + d_{uv}/b_{pr}, & p\neq r,
+\end{cases}
+\end{equation*}
+with startup cost $L_p$ and bandwidth $b_{pr}$. In the walkthrough of Section~\ref{sec:walkthrough}, $L_p=0$ and $b_{pr}=1$, so $c(u,v,p,r)$ equals the edge label of Fig.~\ref{fig:dag_example} when $p\neq r$ and $0$ otherwise.
+
+A schedule assigns each task $u$ a processor $\mathrm{proc}[u]$, an actual start time $\mathrm{ast}[u]$, and an actual finish time $\mathrm{aft}[u]=\mathrm{ast}[u]+W[u][\mathrm{proc}[u]]$, subject to precedence-plus-communication constraints and non-overlap on each processor. The makespan is $\MS=\max_u \mathrm{aft}[u]$. For a task $u$ and processor $p$ in a partial schedule, $\mathrm{est}$ and $\mathrm{eft}=\mathrm{est}+W[u][p]$ are the earliest start and finish times of $u$ on $p$ (here computed by idle-slot insertion), and
+\begin{equation}
+\OEFT[u][p]=\mathrm{eft}+\mathrm{PFT}[u][p]
+\label{eq:oeft_def}
+\end{equation}
+is the optimistic effective finish time, where the predicted finish time $\mathrm{PFT}$ is defined by the recurrence in~\eqref{eq:pft_def}. HMDS scales its PFT table to keep priorities precedence-consistent; $\PFTs$ denotes this scaled table and $\PFTu$ the unscaled one. In the \emph{maximum-successor-rank} repair, $\mathrm{MSR}$ of a task is the maximum priority key among its successors. The \emph{actual critical path} $\ACP$ is the set of tasks on a single tight chain of the incumbent schedule (Section~\ref{sec:helpers}).
+
+The schedule length ratio is $\mathrm{SLR}=\MS/\mathrm{CP}_{\min}$, where $\mathrm{CP}_{\min}$ is the largest sum of per-task minimum WCETs along any path of $G$. Following~\cite{senapati2021hmds}, we also report Average Improvement in SLR ($\mathrm{AIS} = \frac{\mathrm{SLR}_{\mathrm{base}}-\mathrm{SLR}_{X}}{\mathrm{SLR}_{X}}\times 100\%$) alongside standard relative SLR reduction ($\frac{\mathrm{SLR}_{\mathrm{base}}-\mathrm{SLR}_{X}}{\mathrm{SLR}_{\mathrm{base}}}\times 100\%$).
+
+% =========================================================================
+\section{The CPA-HS Algorithm}
+\label{sec:cpa_hs}
+
+CPA-HS decouples task prioritization from branch-and-bound lower bounding. It initializes its incumbent schedule via a five-seed multi-order portfolio (four seeds use idle-slot insertion, one is append-only) and allocates a cumulative node budget $B=\capT\cdot|V|$ across a three-stage Depth-First Branch-and-Bound (DFBB) search. CPA-HS is a bounded heuristic, not an exact optimizer. Its primary budget counts search-node expansions ($B = \capT\cdot|V|$) to ensure hardware-independent reproducibility, rather than the wall-clock multiple of first-solution time used in~\cite{senapati2021hmds}; we evaluate both node-matched and wall-clock-time-matched fairness in Section~\ref{sec:eval}.
+
+\subsection{Helper Procedures}
+\label{sec:helpers}
+
+The pseudocode relies on the following helpers, specified so that every run is deterministic:
+\begin{itemize}
+    \item \textsc{ValidOrder}$(G,\mathrm{key})$: ready-queue topological sort that repeatedly emits the ready task with the largest key; keys differing by at most $10^{-12}$ are tied and the smaller task ID wins. Using a ready-queue sort guarantees precedence validity even if parent and child keys tie (as permitted by HMDS's strict $<$ test on $\mathrm{key}_h$).
+    \item \textsc{ListSchedule}$(G,\mathcal{O},\mathrm{PFT},\mathrm{ins})$: places tasks in the order $\mathcal{O}$. For each task $u$ and processor $p$ it computes $\mathrm{est}$ (via \textsc{EstInsertion} if $\mathrm{ins}$, else $\max(\mathrm{avail}[p],\mathrm{rdy})$), $\mathrm{eft}=\mathrm{est}+W[u][p]$, and the key $\mathrm{eft}+\mathrm{PFT}[u][p]$, and selects the smallest key (ties within $10^{-12}$: smaller $\mathrm{eft}$, then lower $p$). It counts $|V|$ nodes.
+    \item \textsc{EstInsertion}$(\mathrm{slots},\mathrm{rdy},d)$: earliest $t\ge \mathrm{rdy}$ such that $[t,t+d]$ fits into a gap of the sorted interval list. A binary search locates the first interval ending after $\mathrm{rdy}$; the remaining gaps are scanned linearly.
+    \item Predecessor lists $\mathrm{pred}(v)$ are always iterated in ascending task ID (this fixes the output of \textsc{UpdateACP}).
+    \item \textsc{UpdateACP}$(G,S)$ (single-path ACP tracing): starting from the finish-time bottleneck $v=\arg\max_w \mathrm{aft}[w]$, it repeatedly marks $\ACP[v]=1$ and steps backward to the first unmarked data predecessor $u\in\mathrm{pred}(v)$ ($\ACP[u]=0$, ascending task ID) satisfying $|\mathrm{aft}[u]+c_{uv}-\mathrm{ast}[v]|\le 10^{-6}\max(1,\mathrm{ast}[v])$, where $c_{uv}=c(u,v,\mathrm{proc}[u],\mathrm{proc}[v])$. If none is tight, it steps to the first unmarked task $u$ ($\ACP[u]=0$, ascending task ID) on the same processor satisfying $|\mathrm{aft}[u]-\mathrm{ast}[v]|\le 10^{-6}\max(1,\mathrm{ast}[v])$, and stops when no such predecessor exists (guaranteeing termination in at most $|V|$ steps even if zero-WCET dummy tasks are present). Only a single tight chain is traced, so alternative critical branches are not marked. Because $\ACP$ is refreshed whenever the incumbent improves in Stage~1, branching later in Stage~1 can depend on earlier improvements.
+\end{itemize}
+
+\subsection{Pseudocode}
+
+Algorithm~\ref{alg:cpa_hs} presents the main scheduler and Algorithm~\ref{alg:acp_dfbb} details its Phase~3 recursive subroutine \textsc{DFBB-Stage}. In Algorithm~\ref{alg:cpa_hs}, each seed is a tuple $(\mathcal{O},\mathrm{PFT},\mathrm{ins},\mathrm{oid})$, where $\mathrm{oid}\in\{0,1,2\}$ identifies the task order ($0=\OminW$, $1=\OavgW$, $2=\Oh$); this is not the seed number used in the walkthrough.
+
+\begin{algorithm*}[!t]
+\caption{Critical Path Aware Hybrid Scheduler (CPA-HS)}
+\label{alg:cpa_hs}
+\footnotesize
+\begin{algorithmic}[1]
+\Require DAG $G = (V, E)$, WCET matrix $W[|V|][|\Proc|]$ with $W>0$, communication weights $C$, budget factor $\capT$, base branching cap $\mathrm{ops}_0$, base tolerance $\lambda_0$ (in \%), repair margin $\delta = 0.1$.
+\Ensure Valid schedule $S^* = (\mathrm{proc}^*, \mathrm{ast}^*, \mathrm{aft}^*)$ with small makespan.
+\Statex \textbf{Phase 1: Unscaled/Scaled PFT \& Multi-Key Computation}
+\State Let $\mathcal{T}$ be a topological order of $G$; set $B \gets \capT \cdot |V|$, $\nused \gets 0$.
+\For{$t = |V|-1$ \textbf{downto} $0$}
+    \State $u \gets \mathcal{T}[t]$
+    \For{each processor $p \in \Proc$}
+        \State $\PFTu[u][p] \gets \max_{v \in \mathrm{succ}(u)} \min_{r \in \Proc} \big(\PFTu[v][r] + W[v][r] + c(u,v,p,r)\big)$
+        \State $\PFTs[u][p] \gets \max_{v \in \mathrm{succ}(u)} \min_{r \in \Proc} \big(\PFTs[v][r] + W[v][r] + c(u,v,p,r)\big)$
+    \EndFor
+    \State $\pftu \gets \frac{1}{|\Proc|}\sum_{p} \PFTu[u][p]$; \; $\pfts \gets \frac{1}{|\Proc|}\sum_{p} \PFTs[u][p]$; \; $w_{\min} \gets \min_{p} W[u][p]$; \; $\overline{w} \gets \frac{1}{|\Proc|}\sum_{p} W[u][p]$
+    \State $\mathrm{key}_{\min W}[u] \gets w_{\min} + \pftu$; \; $\mathrm{key}_{\mathrm{avg} W}[u] \gets \overline{w} + \pftu$; \; $\mathrm{key}_{h}[u] \gets \pfts$
+    \If{$\mathrm{succ}(u) \neq \emptyset$}
+        \State $\mathrm{MSR}_{\min W} \gets \max_{v \in \mathrm{succ}(u)} \mathrm{key}_{\min W}[v]$; \; $\mathrm{MSR}_{\mathrm{avg} W} \gets \max_{v \in \mathrm{succ}(u)} \mathrm{key}_{\mathrm{avg} W}[v]$; \; $\mathrm{MSR}_{h} \gets \max_{v \in \mathrm{succ}(u)} \mathrm{key}_{h}[v]$
+        \If{$\mathrm{key}_{\min W}[u] \le \mathrm{MSR}_{\min W}$} $\mathrm{key}_{\min W}[u] \gets \mathrm{MSR}_{\min W} + \delta$ \EndIf
+        \If{$\mathrm{key}_{\mathrm{avg} W}[u] \le \mathrm{MSR}_{\mathrm{avg} W}$} $\mathrm{key}_{\mathrm{avg} W}[u] \gets \mathrm{MSR}_{\mathrm{avg} W} + \delta$ \EndIf
+        \If{$\mathrm{key}_{h}[u] < \mathrm{MSR}_{h}$}
+            \If{$\mathrm{key}_{h}[u] > 10^{-12}$} $\gamma \gets (\mathrm{MSR}_{h} + \delta) / \mathrm{key}_{h}[u]$; \; $\PFTs[u][\cdot] \gets \gamma \cdot \PFTs[u][\cdot]$ \EndIf
+            \State $\mathrm{key}_{h}[u] \gets \mathrm{MSR}_{h} + \delta$
+        \EndIf
+    \EndIf
+\EndFor
+\State $\OminW \gets \textsc{ValidOrder}(G, \mathrm{key}_{\min W})$; \; $\OavgW \gets \textsc{ValidOrder}(G, \mathrm{key}_{\mathrm{avg} W})$; \; $\Oh \gets \textsc{ValidOrder}(G, \mathrm{key}_{h})$
+
+\Statex \textbf{Phase 2: Five-Seed Portfolio Initialization \& Single-Path ACP Extraction}
+\State $S^* \gets \textsc{ListSchedule}(G, \OminW, \PFTu, \mathrm{true})$; \; $\nused \gets |V|$; \; $\mathrm{oid}^* \gets 0$ \Comment{Seed 1}
+\State $\mathcal{L}_{\mathrm{seeds}} \gets \big[(\OavgW, \PFTu, \mathrm{true}, 1),\; (\Oh, \PFTu, \mathrm{true}, 2),\; (\Oh, \PFTs, \mathrm{true}, 2),\; (\Oh, \PFTs, \mathrm{false}, 2)\big]$ \Comment{Seeds 2--5}
+\For{each $(\mathcal{O}, \mathrm{PFT}, \mathrm{ins}, \mathrm{oid}) \in \mathcal{L}_{\mathrm{seeds}}$}
+    \If{$\nused + |V| > B$} \textbf{continue} \EndIf
+    \State $S \gets \textsc{ListSchedule}(G, \mathcal{O}, \mathrm{PFT}, \mathrm{ins})$; \; $\nused \gets \nused + |V|$
+    \If{$\MS(S) < \MS(S^*) - 10^{-12}$} $S^* \gets S$; \; $\mathrm{oid}^* \gets \mathrm{oid}$ \EndIf
+\EndFor
+\State $\mathcal{O}_{\mathrm{prim}} \gets (\mathrm{oid}^* = 0) \text{ ? } \OminW : ((\mathrm{oid}^* = 1) \text{ ? } \OavgW : \Oh)$; \; $\mathcal{O}_{\mathrm{sec}} \gets (\mathrm{oid}^* = 2) \text{ ? } \OminW : \Oh$
+\State $\mathrm{msl} \gets \MS(S^*)$; \; $\ACP \gets \textsc{UpdateACP}(G, S^*)$
+
+\Statex \textbf{Phase 3: Three-Stage Cumulative-Budget DFBB Search}
+\State $B_1 \gets \min\big(B,\; \max(8|V|,\; \lfloor 0.60\,B \rfloor)\big)$
+\State $\textsc{DFBB-Stage}(\mathcal{O}_{\mathrm{prim}}, \mathrm{acp\_focused}=\mathrm{true}, \mathrm{ops}_0, \lambda_0, B_1)$ \Comment{Stage 1: ACP-focused + tail pruning}
+\If{$\nused < B$}
+    \State $B_2 \gets \min\big(B,\; \max(\nused,\; \lfloor 0.85\,B \rfloor)\big)$
+    \State $\textsc{DFBB-Stage}(\mathcal{O}_{\mathrm{prim}}, \mathrm{acp\_focused}=\mathrm{false}, \mathrm{ops}_0, \lambda_0 + 1.0, B_2)$ \Comment{Stage 2: Uniform ($\lambda_0{+}1\%$)}
+\EndIf
+\If{$\nused < B$}
+    \State $\textsc{DFBB-Stage}(\mathcal{O}_{\mathrm{sec}}, \mathrm{acp\_focused}=\mathrm{false}, \mathrm{ops}_0, \lambda_0, B)$ \Comment{Stage 3: Secondary order}
+\EndIf
+\State \Return $S^*$ (with total node count $\nused$)
+\end{algorithmic}
+\end{algorithm*}
+
+\begin{algorithm*}[!t]
+\caption{Subroutine $\textsc{DFBB-Stage}$ (Phase 3 of CPA-HS)}
+\label{alg:acp_dfbb}
+\footnotesize
+\begin{algorithmic}[1]
+\Require Task order $\mathcal{O}$, flag $\mathrm{acp\_focused}$, base cap $\mathrm{ops}_b$, base tolerance $\lambda_b$ (\%), cumulative cap $B_{\mathrm{lim}}$. The guide and bounding table is always $\PFTu$.
+\Statex \textit{Shared state:} incumbent $(S^*, \mathrm{msl})$, critical-path indicator $\ACP$, global counter $\nused$, processor intervals $\mathrm{slots}[\Proc]$.
+\State Clear $\mathrm{slots}[p]$ for all $p \in \Proc$; set $\mathrm{stop} \gets \mathrm{false}$; invoke $\textsc{Rec}(0)$.
+\Procedure{Rec}{$\mathrm{idx}$}
+    \If{$\mathrm{stop}$} \Return \EndIf
+    \If{$\nused \ge B_{\mathrm{lim}}$} $\mathrm{stop} \gets \mathrm{true}$; \Return \EndIf
+    \State $\nused \gets \nused + 1$ \Comment{Every call, including the leaf, is counted}
+    \If{$\mathrm{idx} = |V|$}
+        \State $m \gets \max_{v \in V} \mathrm{aft}[v]$
+        \If{$m < \mathrm{msl} - 10^{-12}$}
+            \State $\mathrm{msl} \gets m$; \; $S^* \gets (\mathrm{proc}, \mathrm{ast}, \mathrm{aft})$; \; \textbf{if} $\mathrm{acp\_focused}$ \textbf{then} $\ACP \gets \textsc{UpdateACP}(G, S^*)$
+        \EndIf
+        \State \Return
+    \EndIf
+    \State $u \gets \mathcal{O}[\mathrm{idx}]$
+    \For{each processor $p \in \Proc$}
+        \State $\mathrm{rdy} \gets \max_{v \in \mathrm{pred}(u)} \big(\mathrm{aft}[v] + c(v, u, \mathrm{proc}[v], p)\big)$
+        \If{$\mathrm{rdy} + W[u][p] + \PFTu[u][p] \ge \mathrm{msl} - 10^{-9}$}
+            \State $\mathrm{cs}[p] \gets (p, \infty, \infty, \infty)$ \Comment{Early admissible lower-bound pruning (Lemma~\ref{lem:lb})}
+        \Else
+            \State $\mathrm{est} \gets \textsc{EstInsertion}(\mathrm{slots}[p], \mathrm{rdy}, W[u][p])$; \; $\mathrm{eft} \gets \mathrm{est} + W[u][p]$
+            \State $\mathrm{cs}[p] \gets (p,\; \mathrm{est},\; \mathrm{eft},\; \mathrm{eft} + \PFTu[u][p])$
+        \EndIf
+    \EndFor
+    \State $\mathrm{lim} \gets \mathrm{ops}_b$; \; $\lambda \gets \lambda_b$
+    \If{$\mathrm{acp\_focused}$}
+        \If{$\ACP[u] = 1$} $\mathrm{lim} \gets \min(\mathrm{ops}_b + 1, |\Proc|)$; \; $\lambda \gets 1.5\,\lambda_b$
+        \ElsIf{$\mathrm{idx} \ge \lfloor 2|V|/3 \rfloor$} $\mathrm{lim} \gets 1$ \Comment{Stage-1 non-ACP tail pruning}
+        \EndIf
+    \EndIf
+    \State $\mathrm{lim} \gets \min(\mathrm{lim}, |\Proc|)$; partially sort top $\mathrm{lim}$ entries of $\mathrm{cs}$ ascending by $(\mathrm{oeft},\, p)$ \Comment{Tie-break: lower processor index}
+    \If{$\mathrm{cs}[0].\mathrm{oeft} = \infty$} \Return \Comment{All processors early-pruned} \EndIf
+    \State $\tau \gets \mathrm{cs}[0].\mathrm{oeft} \cdot (1 + \lambda / 100)$
+    \For{$i = 0$ \textbf{to} $\mathrm{lim} - 1$}
+        \If{$\mathrm{cs}[i].\mathrm{oeft} \ge \mathrm{msl} - 10^{-9}$} \textbf{break} \EndIf \Comment{Sorted by $\mathrm{oeft}$; $\mathrm{msl}$ only decreases}
+        \If{$i > 0 \land \mathrm{cs}[i].\mathrm{oeft} > \tau + 10^{-9}$} \textbf{break} \EndIf
+        \State $p \gets \mathrm{cs}[i].p$; \; $\mathrm{proc}[u] \gets p$; \; $\mathrm{ast}[u] \gets \mathrm{cs}[i].\mathrm{est}$; \; $\mathrm{aft}[u] \gets \mathrm{cs}[i].\mathrm{eft}$
+        \State Insert $[\mathrm{cs}[i].\mathrm{est}, \mathrm{cs}[i].\mathrm{eft}]$ into $\mathrm{slots}[p]$ at position $\mathrm{pos}$
+        \State $\textsc{Rec}(\mathrm{idx} + 1)$
+        \State Erase entry $\mathrm{pos}$ from $\mathrm{slots}[p]$; \; \textbf{if} $\mathrm{stop}$ \textbf{then} \Return
+    \EndFor
+\EndProcedure
+\end{algorithmic}
+\end{algorithm*}
+
+\subsection{Admissibility of the Pruning Bound}
+\label{sec:lemma}
+
+The unscaled predicted finish time of Algorithm~\ref{alg:cpa_hs} is defined by the bottom-up recurrence
+\begin{equation}
+\begin{aligned}
+\PFTu[u][p] &= \max_{v\in\mathrm{succ}(u)}\min_{r\in\Proc}\Big(\PFTu[v][r] \\
+            &\quad {}+ W[v][r] + c(u,v,p,r)\Big),
+\end{aligned}
+\label{eq:pft_def}
+\end{equation}
+with $\PFTu[\mathrm{exit}][\cdot] = 0$.
+
+\begin{lemma}[Admissible lower bound]
+\label{lem:lb}
+For every complete valid schedule $S$ of $G$ (arbitrary task ordering and processor assignment, with or without idle-slot insertion) and every task $u \in V$,
+\begin{equation*}
+\MS(S) \ge \mathrm{aft}[u] + \PFTu[u][\mathrm{proc}[u]].
+\end{equation*}
+Consequently, if a partial schedule places $u$ on $p$ with ready time $\mathrm{rdy}$ and finish time $\mathrm{eft} = \mathrm{est} + W[u][p]$, every valid completion $S$ satisfies
+\begin{align*}
+\MS(S) &\ge \mathrm{eft} + \PFTu[u][p] = \OEFT[u][p] \\
+       &\ge \mathrm{rdy} + W[u][p] + \PFTu[u][p].
+\end{align*}
+\end{lemma}
+
+\begin{IEEEproof}
+We proceed by induction over $V$ in reverse topological order. For the exit task, $\PFTu[\mathrm{exit}][\cdot] = 0$ and $\MS(S) \ge \mathrm{aft}[\mathrm{exit}]$ by definition. For any non-exit task $u$ assigned to $p = \mathrm{proc}[u]$, consider any successor $v \in \mathrm{succ}(u)$ assigned to $r = \mathrm{proc}[v]$. Precedence and communication constraints require $\mathrm{aft}[v] \ge \mathrm{aft}[u] + c(u,v,p,r) + W[v][r]$ (independent of processor contention or slot insertion). Applying the induction hypothesis to $v$ yields
+\begin{align*}
+\MS(S) &\ge \mathrm{aft}[v] + \PFTu[v][r] \\
+       &\ge \mathrm{aft}[u] + c(u,v,p,r) + W[v][r] + \PFTu[v][r] \\
+       &\ge \mathrm{aft}[u] + \min_{r'\in\Proc}\big(\PFTu[v][r'] + W[v][r'] \\
+       &\qquad\quad {}+ c(u,v,p,r')\big).
+\end{align*}
+Because this inequality holds for every $v \in \mathrm{succ}(u)$, it holds for the maximum over $v$, which equals $\PFTu[u][p]$. Finally, processor non-overlap ensures $\mathrm{est} \ge \mathrm{rdy}$, giving $\mathrm{eft} = \mathrm{est} + W[u][p] \ge \mathrm{rdy} + W[u][p]$.
+\end{IEEEproof}
+
+By Lemma~\ref{lem:lb}, both pruning tests in Algorithm~\ref{alg:acp_dfbb}---the early check $\mathrm{rdy}+W[u][p]+\PFTu[u][p] \ge \mathrm{msl} - 10^{-9}$ and the post-insertion check $\mathrm{cs}[i].\mathrm{oeft} \ge \mathrm{msl} - 10^{-9}$---discard only branches whose valid completions cannot improve the incumbent $\mathrm{msl}$ by more than the pruning tolerance $\varepsilon_{\mathrm{prune}} = 10^{-9}$ (a conservative roundoff margin above the leaf update threshold $\varepsilon_{\mathrm{imp}} = 10^{-12}$).
+
+\textbf{Inadmissibility of HMDS's Scaled Table ($\PFTs$):} Lemma~1 and Theorem~1 of~\cite{senapati2021hmds} assert the same lower-bound property for HMDS's PFT table, but omit the effect of MSR row scaling (Algorithm~1 of~\cite{senapati2021hmds}), which multiplies a task's entire PFT row by $\gamma = (\mathrm{MSR}_h + \delta)/\mathrm{key}_h[u] > 1$. This strictly violates the lower bound. As a constructive counterexample, take the three-task sub-DAG $T_3 \to T_6 \to T_7$ from Section~\ref{sec:walkthrough} (Fig.~\ref{fig:dag_example}, Table~\ref{tab:pft_keys}): starting $T_3$ at $t=0$ on $P_0$ and co-locating $T_6, T_7$ on $P_0$ yields a valid schedule with $\MS = 11 + 1 + 4 = 16$, yet HMDS scales $\PFTs[T_3][P_0] = 5 \cdot \frac{11.10}{23/3} \approx 7.24$, giving $\OEFT_s[T_3][P_0] = 18.24 > 16$ (and similarly $20.03 > 16$ on $P_1$ and $26.03 > 22$ on $P_2$). Moreover, if $W[T_3][P_1]$ is reduced from $7$ to $6$, HMDS visits $P_0$ first ($\OEFT_s = 18.24 < 19.03$), records $\mathrm{msl} = 16$, and then prunes the unique optimal branch $T_3 \to P_1$ ($\MS = 15$) via $19.03 \ge 16$ even when uncapped ($\mathrm{ops}=3, \lambda=\infty$). CPA-HS therefore restricts $\PFTs$ to seed construction and uses $\PFTu$ for all DFBB pruning.
+
+\subsection{Relation to HMDS-Bl}
+\label{sec:rel_hmds_bl}
+
+Seed~5 reproduces HMDS-Bl up to tie-breaking: \textsc{ListSchedule} breaks key ties by smaller $\mathrm{eft}$ and then by lower processor index, whereas a given HMDS-Bl implementation may break ties directly by lower processor index. Moreover, because Seeds~1--4 consume $4|V|$ nodes, the budget guard $\nused + |V| > B = \capT\cdot|V|$ in Algorithm~\ref{alg:cpa_hs} skips Seed~5 whenever $\capT < 5$ (empirically, CPA-HS loses to HMDS-Bl on $11.8\%$ of Gaussian Elimination and $15.8\%$ of Epigenomics graphs at $\capT=2$, and $2.0\%$ / $1.8\%$ at $\capT=4$, dropping to $0.0\%$ for all $\capT \ge 16$). The observation that CPA-HS is never worse than HMDS-Bl at standard budgets ($\capT \ge 5$) is therefore \emph{empirical} rather than a formal guarantee by construction.
+
+\subsection{Time and Space Complexity Analysis}
+\label{sec:complexity}
+
+Because $G=(V,E)$ is a connected single-entry, single-exit DAG, $|V| \le |E| + 1$ for $|V| \ge 2$. Let $d_{\max} = \max_{u \in V} |\mathrm{pred}(u)|$, $B = \capT\cdot|V|$, and let $n_p = |\mathrm{slots}[p]|$ denote the number of intervals currently scheduled on processor $p$, so that $\sum_{p \in \Proc} n_p < |V|$ holds at every step.
+
+\begin{itemize}
+    \item \textbf{Phase 1 (PFT tables and orders):} Computing both $\PFTu$ and $\PFTs$ evaluates all $|\Proc|$ successor placements per edge for every source processor $p \in \Proc$, taking $O(|E|\,|\Proc|^2 + |V|\,|\Proc|)$ time (the same asymptotic upper bound as HMDS when heterogeneous link bandwidths $b_{pr}$ require testing all $(p,r)\in\Proc^2$ pairs). Three invocations of \textsc{ValidOrder} via linear ready-set scans take $O(|V|^2 + |E|)$ time (reducible to $O(|V|\log|V| + |E|)$ with a binary heap). Total Phase~1 time is $O(|E|\,|\Proc|^2 + |V|^2)$.
+
+    \item \textbf{Phase 2 (Five-seed portfolio and initial ACP):} Inside \textsc{ListSchedule}, evaluating data-ready times over all tasks and processors visits each edge once per processor in $O(|E|\,|\Proc|)$ total time. For a single task $u$, \textsc{EstInsertion} returns in $O(1)$ if $n_p = 0$ and takes $O(\log n_p + n_p) = O(n_p)$ if $n_p \ge 1$; summing over all $p \in \Proc$ therefore costs $\sum_{p \in \Proc} O(1 + n_p) = O(|\Proc| + |V|)$ per task (rather than $O(|V|\,|\Proc|)$), and inserting the chosen interval into $\mathrm{slots}[p^*]$ costs $O(n_{p^*}) \le O(|V|)$. Summing over all $|V|$ tasks across at most five seeds gives $O(|E|\,|\Proc| + |V|\,|\Proc| + |V|^2) = O(|E|\,|\Proc| + |V|^2)$. \textsc{UpdateACP} traces a chain of at most $|V|$ tasks, checking each incoming edge at most once and scanning up to $|V|$ tasks per same-processor fallback, in $O(|E| + |V|^2)$ time. Total Phase~2 time is $O(|E|\,|\Proc| + |V|^2)$.
+
+    \item \textbf{Phase 3 (Three-stage DFBB):} Each internal call to \textsc{Rec} computes $\mathrm{rdy}$ across all processors in $O(|\Proc|\,d_{\max})$, evaluates \textsc{EstInsertion} across all non-pruned processors in $\sum_{p\in\Proc} O(1 + n_p) = O(|\Proc| + |V|)$, partially sorts the top $\mathrm{lim} \le \min(\mathrm{ops}_0 + 1, |\Proc|)$ candidates in $O(\mathrm{ops}_0\,|\Proc|)$, and inserts/erases intervals on $\mathrm{lim}$ distinct processors in $\sum_{i=0}^{\mathrm{lim}-1} O(1 + n_{p_i}) \le O(|\Proc| + |V|)$, totaling $O\big(|\Proc|(d_{\max} + \mathrm{ops}_0) + |V|\big)$ per internal node. Leaf calls compute makespan in $O(|V|)$ and invoke \textsc{UpdateACP} in $O(|E| + |V|^2)$ only when the incumbent strictly improves in Stage~1. Across at most $B = \capT\cdot|V|$ calls and $K_{\mathrm{imp}} \le B$ Stage-1 incumbent improvements, total Phase~3 time is
+    \begin{equation*}
+        O\Big(B \cdot \big(|\Proc|(d_{\max} + \mathrm{ops}_0) + |V|\big) + K_{\mathrm{imp}}\,(|E| + |V|^2)\Big),
+    \end{equation*}
+    compared with HMDS's $O\big(B \cdot |\Proc|(d_{\max} + \mathrm{ops})\big)$ under the same node budget. In practice, early lower-bound pruning skips \textsc{EstInsertion} for pruned processors and $K_{\mathrm{imp}} \ll B$, keeping per-node overhead modest ($1.13\times$--$1.76\times$ HMDS's single-threaded wall-clock time across our benchmark suites).
+
+    \item \textbf{Space complexity:} Storing $\PFTu$, $\PFTs$, $W$ ($O(|V|\,|\Proc|)$), the bandwidth matrix ($O(|\Proc|^2)$), adjacency lists ($O(|V|+|E|)$), processor interval lists ($O(|V|+|\Proc|)$), and the depth-$|V|$ recursion stack with per-frame candidate arrays ($O(|V|\,|\Proc|)$) requires $O(|V|\,|\Proc| + |\Proc|^2 + |E|)$ memory.
+\end{itemize}
+
+% =========================================================================
+\section{Illustrative 3-Processor DAG Walkthrough}
+\label{sec:walkthrough}
+
+To illustrate the mechanics of the CPA-HS implementation (Algorithms~\ref{alg:cpa_hs} and~\ref{alg:acp_dfbb}) and compare it with HEFT~\cite{topcuoglu2002heft}, PEFT~\cite{arabnejad2014peft}, HMDS-Bl, and HMDS~\cite{senapati2021hmds}, we trace it on a single heterogeneous 8-task DAG ($V = \{T_0, \dots, T_7\}$, $|E| = 11$) scheduled onto $|\Proc| = 3$ processors ($P_0, P_1, P_2$) under the benchmark defaults $\mathrm{ops}_0 = 2$, $\lambda_0 = 5.0\%$, $\capT = 1024$, and $\delta = 0.1$. The communication model is the one stated in Section~\ref{sec:model} with $L_p=0$ and $b_{pr}=1$. Exhaustive evaluation over all $61$ valid topological orders and all $3^8 = 6{,}561$ processor mappings confirms that the global optimal makespan is $C^* = 40$ (attained by four distinct processor mappings: $(2,0,0,1,1,0,0,0)$, $(2,0,0,2,1,0,0,0)$, $(2,0,0,1,2,0,0,0)$, and $(2,0,0,2,2,0,0,0)$), while $\mathrm{CP}_{\min} = 17$ is attained by three tied paths---$(T_0,T_1,T_4,T_7)$, $(T_0,T_1,T_5,T_7)$, and $(T_0,T_2,T_5,T_7)$, each summing per-task minimum WCETs $4 + 5 + 4 + 4 = 17$.
+
+\emph{This instance is illustrative of algorithm mechanics; aggregate performance and component attribution are evaluated at benchmark scale in Section~\ref{sec:eval}.}
+
+% --- FIGURE 1: 8-TASK DAG + WCET TABLE ---
+\begin{figure*}[!t]
+\centering
+\begin{minipage}[c]{0.50\textwidth}
+\centering
+\begin{tikzpicture}[
+    node distance=1.15cm and 1.5cm,
+    task/.style={circle, draw=cpaBlue, very thick, fill=cpaGray, minimum size=0.82cm, font=\bfseries\small},
+    edge/.style={-{Stealth[length=2.3mm]}, thick, draw=black!80},
+    elabel/.style={font=\scriptsize\bfseries, fill=white, inner sep=1.2pt, text=cpaRed}
+]
+    \node[task] (T0) {$T_0$};
+    \node[task, below left=1.05cm and 1.75cm of T0] (T1) {$T_1$};
+    \node[task, below=1.05cm of T0] (T2) {$T_2$};
+    \node[task, below right=1.05cm and 1.75cm of T0] (T3) {$T_3$};
+
+    \node[task, below=1.20cm of T1] (T4) {$T_4$};
+    \node[task, below=1.20cm of T2] (T5) {$T_5$};
+    \node[task, below=1.20cm of T3] (T6) {$T_6$};
+
+    \node[task, below=1.05cm of T5] (T7) {$T_7$};
+
+    \draw[edge] (T0) -- node[elabel, pos=0.48] {2}  (T1);
+    \draw[edge] (T0) -- node[elabel, pos=0.48] {8}  (T2);
+    \draw[edge] (T0) -- node[elabel, pos=0.48] {20} (T3);
+
+    \draw[edge] (T1) -- node[elabel, pos=0.48] {2}  (T4);
+    \draw[edge] (T1) -- node[elabel, pos=0.38] {16} (T5);
+    \draw[edge] (T2) -- node[elabel, pos=0.45] {18} (T5);
+    \draw[edge] (T2) -- node[elabel, pos=0.38] {20} (T6);
+    \draw[edge] (T3) -- node[elabel, pos=0.48] {4}  (T6);
+
+    \draw[edge] (T4) -- node[elabel, pos=0.50] {16} (T7);
+    \draw[edge] (T5) -- node[elabel, pos=0.48] {18} (T7);
+    \draw[edge] (T6) -- node[elabel, pos=0.50] {20} (T7);
+\end{tikzpicture}
+\end{minipage}
+\hfill
+\begin{minipage}[c]{0.46\textwidth}
+\centering
+\footnotesize
+\begin{tabular}{@{}cccccc@{}}
+\toprule
+\textbf{Task} & $P_0$ & $P_1$ & $P_2$ & $w_{\min}$ & $\overline{w}$ \\
+\midrule
+$T_0$ & 18 & 10 & \textbf{4}  & 4 & 10.67 \\
+$T_1$ & \textbf{5}  & 9  & 19 & 5 & 11.00 \\
+$T_2$ & \textbf{5}  & 6  & 6  & 5 & 5.67  \\
+$T_3$ & 11 & \textbf{7}  & 13 & 7 & 10.33 \\
+$T_4$ & 7  & 6  & \textbf{4}  & 4 & 5.67  \\
+$T_5$ & 18 & \textbf{4}  & 13 & 4 & 11.67 \\
+$T_6$ & \textbf{1}  & 8  & 11 & 1 & 6.67  \\
+$T_7$ & \textbf{4}  & 13 & 16 & 4 & 11.00 \\
+\bottomrule
+\end{tabular}
+\end{minipage}
+\caption{Motivating 8-task, 3-processor heterogeneous DAG instance: (left) task dependency graph with inter-processor communication costs $c(u,v)$ in red; (right) WCET matrix $W[u][p]$ with per-task fastest processor in bold, minimum execution time $w_{\min}$, and mean execution time $\overline{w}$.}
+\label{fig:dag_example}
+\end{figure*}
+
+% ---------------------------------------------------------
+\subsection{Step 1: Bottom-Up PFT Computation and MSR Scaling}
+\label{sec:step1}
+
+In reverse topological order ($T_7 \to T_0$), both HMDS and CPA-HS compute the PFT recurrence of~\eqref{eq:pft_def}, starting from $\mathrm{PFT}[T_7][\cdot] = [0, 0, 0]$. Below are the key derivations:
+\begin{itemize}
+    \item \textbf{Tasks $T_6, T_5, T_4 \to \{T_7\}$:} With $c(T_6,T_7)=20$, $c(T_5,T_7)=18$, and $c(T_4,T_7)=16$, \eqref{eq:pft_def} yields the identical row $\PFTu = [4, 13, 16]$ ($\pftu = 11.00$) for all three tasks (on $P_0$: $0+4+0 = 4$; on $P_1$: $\min(4+c, 13, 16+c) = 13$; on $P_2$: $\min(4+c, 13+c, 16) = 16$).
+    \item \textbf{Task $T_3 \to \{T_6\}$ ($c=4$) --- MSR scaling:}
+    {\small\begin{align*}
+        \PFTu[T_3][P_0] &= \min(4{+}1{+}0, 13{+}8{+}4, 16{+}11{+}4) = 5,\\
+        \PFTu[T_3][P_1] &= \min(4{+}1{+}4, 13{+}8{+}0, 16{+}11{+}4) = 9,\\
+        \PFTu[T_3][P_2] &= \min(4{+}1{+}4, 13{+}8{+}4, 16{+}11{+}0) = 9.
+    \end{align*}}
+    Thus $\pftu(T_3) = \frac{5+9+9}{3} = 23/3 \approx 7.67$, while its child $T_6$ has $\mathrm{MSR}_h[T_3] = \mathrm{key}_h[T_6] = 11.00$.
+    \begin{itemize}
+        \item \emph{HMDS (inflates PFT):} Because $23/3 < 11.00$, HMDS multiplies the entire row by $\gamma_{T_3} = \frac{11.00 + 0.10}{23/3} \approx 1.448$, giving $\PFTs[T_3] = [7.24,\, 13.03,\, 13.03]$ ($+44.8\%$ above the lower bound $\PFTu[T_3]$, violating Lemma~\ref{lem:lb} as shown constructively in Section~\ref{sec:lemma}) and setting $\mathrm{key}_h[T_3] = 11.10$.
+        \item \emph{CPA-HS (key-only repair):} CPA-HS preserves the admissible row $\PFTu[T_3] = [5, 9, 9]$. Because $w_{\min} + \pftu = 7 + 7.67 = 14.67 > 12.00 = \mathrm{key}_{\min W}[T_6]$ and $\overline{w} + \pftu = 10.33 + 7.67 = 18.00 > 17.67 = \mathrm{key}_{\mathrm{avg}W}[T_6]$, neither weight-aware key requires repair.
+        \item \emph{Scope on this instance:} The inflation is real but not decisive here. Running HMDS with unscaled PFT gives the same results as standard HMDS ($\MS=59$ at default settings, $48$ uncapped; see Section~\ref{sec:step4}). Its aggregate incidence and impact are quantified in Section~\ref{sec:ablation}.
+    \end{itemize}
+    \item \textbf{Task $T_0 \to \{T_1, T_2, T_3\}$:} Evaluating the three successor terms per processor gives:
+    \begin{itemize}
+        \item On $P_0$: $\max(T_1{:}27,\; T_2{:}27,\; T_3{:}16) = 27$ (tied by $T_1$ and $T_2$);
+        \item On $P_1$: $\max(T_1{:}26,\; T_2{:}27,\; T_3{:}16) = 27$ (driven by $T_2$);
+        \item On $P_2$: $\max(T_1{:}28,\; T_2{:}35,\; T_3{:}22) = 35$ (driven by $T_2$).
+    \end{itemize}
+    Hence $\PFTu[T_0] = [27, 27, 35]$ with $\pftu(T_0) = 29.67$.
+\end{itemize}
+
+Table~\ref{tab:pft_keys} summarizes the bottom-up tables and priority keys for the compared schedulers.
+
+\begin{table*}[!t]
+\centering
+\caption{Bottom-Up PFT Matrices, HMDS MSR Scaling, and Task Priority Keys (Tasks $T_7 \to T_0$)}
+\label{tab:pft_keys}
+\footnotesize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}cccccccccc@{}}
+\toprule
+\textbf{Task} & $\PFTu\,[P_0, P_1, P_2]$ & $\pftu$ & $\mathrm{MSR}_h$ & $\PFTs\,[P_0, P_1, P_2]$ \textbf{(HMDS)} & $\mathrm{key}_{\min W}$ & $\mathrm{key}_{\mathrm{avg}W}$ & $\mathrm{key}_h$ & $\mathrm{rank}_u$ & $\mathrm{rank}_{\mathrm{OCT}}$ \\
+\midrule
+$T_7$ & $[0,\; 0,\; 0]$     & 0.00  & --    & $[0.00,\; 0.00,\; 0.00]$    & 4.00  & 11.00 & 0.00  & 11.00 & 0.00  \\
+$T_6$ & $[4,\; 13,\; 16]$   & 11.00 & 0.00  & $[4.00,\; 13.00,\; 16.00]$  & 12.00 & 17.67 & 11.00 & 37.67 & 11.00 \\
+$T_5$ & $[4,\; 13,\; 16]$   & 11.00 & 0.00  & $[4.00,\; 13.00,\; 16.00]$  & 15.00 & 22.67 & 11.00 & 40.67 & 11.00 \\
+$T_4$ & $[4,\; 13,\; 16]$   & 11.00 & 0.00  & $[4.00,\; 13.00,\; 16.00]$  & 15.00 & 16.67 & 11.00 & 32.67 & 11.00 \\
+$T_3$ & $[5,\; 9,\; 9]$     & 7.67  & 11.00 & \textbf{[7.24, 13.03, 13.03]}$^\dagger$ & 14.67 & 18.00 & 11.10$^*$ & 52.00 & 7.67 \\
+$T_2$ & $[22,\; 21,\; 29]$  & 24.00 & 11.00 & $[22.00,\; 21.00,\; 29.00]$ & 29.00 & 29.67 & 24.00 & 64.33 & 24.00 \\
+$T_1$ & $[22,\; 17,\; 29]$  & 22.67 & 11.00 & $[22.00,\; 17.00,\; 29.00]$ & 27.67 & 33.67 & 22.67 & 67.67 & 22.67 \\
+$T_0$ & $[27,\; 27,\; 35]$  & 29.67 & 24.00 & $[27.00,\; 27.00,\; 35.00]$ & 33.67 & 40.33 & 29.67 & 83.00 & 29.67 \\
+\bottomrule
+\addlinespace[2pt]
+\multicolumn{10}{@{}p{0.97\textwidth}@{}}{\scriptsize $^\dagger$HMDS scales $\PFTs[T_3]$ by $\gamma = 11.10/(23/3) \approx 1.448\times$; CPA-HS keeps $\PFTu[T_3] = [5,9,9]$. \; $^*$Precedence-repaired key ($\mathrm{MSR}_h + \delta$). Note that $\mathrm{rank}_{\mathrm{OCT}}$ coincides with $\pftu$ on this instance only because all startup costs are $0$ and the bandwidth is uniform (average and actual communication costs coincide).}
+\end{tabular}%
+}
+\end{table*}
+
+% ---------------------------------------------------------
+\subsection{Step 2: Resulting Valid Task Orderings}
+
+Applying ready-queue topological sorting (\textsc{ValidOrder}, tie-breaking by lower task ID) produces:
+\begin{align*}
+    \mathcal{O}_{\mathrm{HEFT}} &= [T_0,\, T_1,\, T_2,\, T_3,\, T_5,\, T_6,\, T_4,\, T_7], \\*
+    \mathcal{O}_{\mathrm{PEFT}} &= [T_0,\, T_2,\, T_1,\, T_4,\, T_5,\, T_3,\, T_6,\, T_7], \\*
+    \Oh                         &= [T_0,\, \mathbf{T_2},\, \mathbf{T_1},\, T_3,\, T_4,\, T_5,\, T_6,\, T_7], \\*
+    \OminW                      &= [T_0,\, T_2,\, T_1,\, T_4,\, T_5,\, T_3,\, T_6,\, T_7], \\*
+    \OavgW                      &= [T_0,\, \mathbf{T_1},\, \mathbf{T_2},\, T_5,\, T_3,\, T_6,\, T_4,\, T_7].
+\end{align*}
+Note the task inversion: $\Oh$ ignores task execution weights and ranks $T_2$ ($24.00$) ahead of $T_1$ ($22.67$). Including mean execution cost flips this order, since $\mathrm{key}_{\mathrm{avg}W}[T_1] = 11.00 + 22.67 = 33.67 > 29.67 = 5.67 + 24.00 = \mathrm{key}_{\mathrm{avg}W}[T_2]$, so $\OavgW$ schedules the heterogeneous task $T_1$ ($W=[5,9,19]$) \emph{before} $T_2$ ($W=[5,6,6]$).
+
+% ---------------------------------------------------------
+\subsection{Step 3: Five-Seed Portfolio Initialization and Idle-Slot Insertion}
+\label{sec:step3}
+
+CPA-HS next executes its five greedy seeds ($5 \times 8 = 40$ counted seed nodes):
+\begin{itemize}
+    \item \textbf{Seed 1 ($\OminW, \PFTu, \mathrm{ins}=\mathrm{true}$), Seed 3 ($\Oh, \PFTu, \mathrm{true}$), Seed 4 ($\Oh, \PFTs, \mathrm{true}$), and Seed 5 / HMDS-Bl ($\Oh, \PFTs, \mathrm{false}$):} All four yield $\MS = 59$.
+    \item \textbf{Seed 2 ($\OavgW, \PFTu, \mathrm{ins}=\mathrm{true}$) $\to \MS = \mathbf{57}$:} Table~\ref{tab:seed2_vs_seed5} traces every step. Scheduling $T_1$ before $T_2$ allows $T_2$ to offload onto $P_0\,[18,23]$, followed by $T_5$ on $P_0\,[35,53]$. Both $T_6 \in P_0\,[30,31]$ and $T_4 \in P_0\,[23,30]$ use idle-slot insertion to pack into the vacant gap $[23,35]$ \emph{ahead of} $T_5$, enabling $T_7 \in P_0\,[53,57]$ ($\MS=57$).
+\end{itemize}
+Thus Phase~2 sets $\mathrm{msl} = 57$, which is already lower than the makespans of PEFT, HMDS-Bl, and HMDS (all $59$) before DFBB begins, and selects $\mathcal{O}_{\mathrm{prim}} = \OavgW$ and $\mathcal{O}_{\mathrm{sec}} = \Oh$. Note that plain HEFT ($\MS=54$) is still better than the whole seed portfolio on this instance; HEFT is not one of the seeds.
+
+\begin{table*}[!t]
+\centering
+\caption{Step-by-Step Seed 2 ($\OavgW$, $\PFTu$, Insertion) vs.\ Seed 5 / HMDS-Bl ($\Oh$, $\PFTs$, Append-Only)}
+\label{tab:seed2_vs_seed5}
+\footnotesize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}clllll@{}}
+\toprule
+\multicolumn{6}{c}{\textbf{CPA-HS Seed 2 ($\OavgW$, $\PFTu$, $\mathrm{ins}=\mathrm{true}$) $\implies$ Makespan = 57}} \\
+\midrule
+\textbf{Step} & \textbf{Task} & $P_0: [\mathrm{est},\mathrm{eft}]{+}\PFTu$ & $P_1: [\mathrm{est},\mathrm{eft}]{+}\PFTu$ & $P_2: [\mathrm{est},\mathrm{eft}]{+}\PFTu$ & \textbf{Selected Window} \\
+\midrule
+1 & $T_0$ & $[0,18]{+}27 = 45$  & $\mathbf{[0,10]{+}27 = 37}$  & $[0,4]{+}35 = 39$   & $P_1\,[0,10]$ \\
+2 & $T_1$ & $[12,17]{+}22 = 39$ & $\mathbf{[10,19]{+}17 = 36}$ & $[12,31]{+}29 = 60$ & $P_1\,[10,19]$ \\
+3 & $T_2$ & $\mathbf{[18,23]{+}22 = 45}$ & $[19,25]{+}21 = 46$ & $[18,24]{+}29 = 53$ & $P_0\,[18,23]$ \\
+4 & $T_5$ & $\mathbf{[35,53]{+}4 = 57}$  & $[41,45]{+}13 = 58$ & $[41,54]{+}16 = 70$ & $P_0\,[35,53]$ \\
+5 & $T_3$ & $[53,64]{+}5 = 69$  & $\mathbf{[19,26]{+}9 = 35}$  & $[30,43]{+}9 = 52$  & $P_1\,[19,26]$ \\
+6 & $T_6$ & $\mathbf{[30,31]{+}4 = 35}$  & $[43,51]{+}13 = 64$ & $[43,54]{+}16 = 70$ & $P_0\,[30,31]$ (\textbf{inserted before $T_5$}) \\
+7 & $T_4$ & $\mathbf{[23,30]{+}4 = 34}$  & $[26,32]{+}13 = 45$ & $[21,25]{+}16 = 41$ & $P_0\,[23,30]$ (\textbf{inserted before $T_6$}) \\
+8 & $T_7$ & $\mathbf{[53,57]{+}0 = 57}$  & $[71,84]{+}0 = 84$  & $[71,87]{+}0 = 87$  & $P_0\,[53,57]$ $\implies \mathbf{MS = 57}$ \\
+\midrule
+\multicolumn{6}{c}{\textbf{Seed 5 / HMDS-Bl ($\Oh$, $\PFTs$, $\mathrm{ins}=\mathrm{false}$) $\implies$ Makespan = 59}} \\
+\midrule
+\multicolumn{6}{@{}p{0.96\textwidth}@{}}{\scriptsize $T_0{\to}P_1[0,10]$, $T_2{\to}P_1[10,16]$, $T_1{\to}P_0[12,17]$, $T_3{\to}P_1[16,23]$ ($\mathrm{OEFT}=36.03$), $T_4{\to}P_0[17,24]$, $T_5{\to}P_1[33,37]$, $T_6{\to}P_0[36,37]$, $T_7{\to}P_0[55,59] \implies \mathbf{MS=59}$.} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}
+
+% ---------------------------------------------------------
+\subsection{Step 4: ACP Extraction, Stage-1 ACP-Focused DFBB, and Discovery of the Optimum}
+\label{sec:step4}
+
+\subsubsection*{1) Initial ACP Extraction}
+Tracing backward along the tight zero-slack chain from $T_7\,[53,57]$ in Seed~2 gives
+\begin{multline*}
+    T_7\,[53,57] \xleftarrow{\text{data},\,c=0} T_5\,[35,53] \\
+    \xleftarrow{\text{data},\,c=16} T_1\,[10,19] \xleftarrow{\text{data},\,c=0} T_0\,[0,10],
+\end{multline*}
+yielding $\ACP = \{T_0, T_1, T_5, T_7\}$.
+
+\subsubsection*{2) Why HMDS Stalls at $59$ (and Uncapped HMDS at $48$) While CPA-HS Stage~1 Reaches $40$}
+At the root task $T_0 \in \ACP$, the three candidate processor $\OEFT$ values are $37.0$ ($P_1$), $39.0$ ($P_2$, $+5.41\%$ above $37.0$), and $45.0$ ($P_0$), as illustrated in Fig.~\ref{fig:dfbb_tree}. A DFBB call below is one invocation of \textsc{Rec}, including the leaf call.
+\begin{itemize}
+    \item \textbf{HMDS ($\mathrm{ops}=2, \lambda=5\%$, uniform):} The root tolerance threshold is $37.0 \times 1.05 = \mathbf{38.85}$. Because $39.0 > 38.85$, HMDS discards $T_0 \to P_2$ at depth~$0$. It makes $9$ DFBB calls in total, a single root-to-leaf descent through $T_0 \to P_1$ with no alternative branch surviving, and terminates at $\MS = 59$. (Increasing to $\mathrm{ops}=3$ at $\lambda=5\%$ still gives $9$ calls and $\MS = 59$.) This outcome is sensitive to $\lambda$: with $\mathrm{ops}=2$, HMDS reaches $\MS=53$ at $\lambda=6\%$ and $7.5\%$, and $51$ at $\lambda=10\%$.
+    \item \textbf{CPA-HS Stage 1 ($\mathrm{acp\_focused}=\mathrm{true}$, $\mathrm{ops}_0=2, \lambda_0=5\%$):}
+    \begin{enumerate}
+        \item Inside the first branch $T_0 \to P_1$, CPA-HS finds an intermediate improvement at Stage-1 call~10 (total node~50) reducing $\mathrm{msl}: 57 \to \mathbf{51}$ ($T_0,T_1,T_2,T_5,T_3 \to P_1$, $T_4,T_6,T_7 \to P_0$ with $T_4\,[21,28]$ inserted ahead of $T_6\,[45,46]$) and refreshes $\ACP = \{T_0, T_1, T_2, T_5, T_7\}$.
+        \item On backtracking to $T_0 \in \ACP$, Stage~1's ACP-focused tolerance is $1.5\lambda_0 = 7.5\%$, giving threshold $37.0 \times 1.075 = \mathbf{39.775} \ge 39.0$ and branching cap $\min(2+1,3)=3$. This unlocks the root branch $T_0 \to P_2\,[0,4]$ (Fig.~\ref{fig:dfbb_tree}).
+        \item Following $T_0 \to P_2\,[0,4]$ (Table~\ref{tab:stage1_trace}): $T_1 \in \ACP$ branches onto $P_0\,[6,11]$ ($\OEFT=33 \le 32\times 1.075=34.4$); $T_2$ hits a three-way $\OEFT$ tie at $39$ and selects $P_0\,[12,17]$ first via the lower-processor-index tie-breaker; $T_5$ takes $P_0\,[17,35]$ (with $P_1, P_2$ eliminated by early lower-bound pruning $\mathrm{lb} \ge 51$); $T_3$ runs concurrently on $P_2\,[4,17]$; Stage-1 non-ACP tail pruning ($\mathrm{idx} \ge \lfloor 16/3 \rfloor = 5 \implies \mathrm{lim}=1$) directly maps $T_6 \to P_0\,[35,36]$ and $T_4 \to P_1\,[13,19]$ (activating all three processors); and $T_7 \to P_0\,[36,40]$ reaches the global optimum $C^* = 40$ at Stage-1 call~28 (total node~68).
+    \end{enumerate}
+    Stage~1 finishes in $30$ DFBB calls, Stage~2 ($\mathrm{acp\_focused}=\mathrm{false}, \lambda=6\%$) completes in $12$ DFBB calls, and Stage~3 ($\Oh, \lambda=5\%$) completes in $6$ DFBB calls, neither of the latter improving on $40$. This totals $48$ DFBB calls ($88$ counted nodes including the $40$ seed-task steps). On this instance CPA-HS reaches $40$ for every $\capT \ge 14$; the default $\capT=1024$ (a budget of $8{,}192$ nodes) is far larger than the $88$ nodes actually consumed.
+    \item \textbf{What unlocks the optimum?} Running a single DFBB stage on $\OavgW$ from the same seeds (Table~\ref{tab:walkthrough_results}, bottom block) reaches $40$ with ACP focus at $\lambda_0=5\%$ ($70$ counted nodes). Without ACP focus, uniform $\lambda=5\%$ and $5.4\%$ stall at $51$, whereas any uniform $\lambda \ge 5.5\%$ also reaches $40$ ($69$ nodes); the critical tolerance is $39/37-1 = 5.41\%$. Thus, on this single instance, uniform $\lambda=6\%$ achieves the same optimum; whether ACP widening and tail pruning outperform a uniformly larger $\lambda$ on average is answered by the 4{,}000-DAG ablation in Section~\ref{sec:ablation}.
+    \item \textbf{Append-only ceiling of uncapped HMDS ($\mathrm{ops}=3, \lambda=\infty, \capT=10^4$):} Even with HMDS's branching and budget restrictions removed, it expands $195$ DFBB calls and still ends at $\MS = 48$ ($+20.0\%$ above the optimum). Exhaustive enumeration over all $6{,}561$ processor mappings shows that under HMDS's fixed order $\Oh = [T_0, T_2, T_1, \dots]$ with append-only scheduling, $48$ is the best attainable makespan: once $T_2$ claims $P_0\,[12,17]$, $T_1$ arrives with ready time $6$ and duration $5$ (fitting the idle gap $[6,11]$), yet append-only scheduling forces $T_1$ \emph{after} $T_2$ onto $P_0\,[17,22]$, shifting $T_5, T_6, T_7$ to finish at $48$. Enabling idle-slot insertion under $\Oh$ reaches $\MS=59$ at $\lambda=5\%$, $\MS=47$ at $\lambda=6\%$ ($32$ calls), and $C^*=40$ when uncapped ($104$ calls); using $\OavgW$ also reaches $C^* = 40$.
+\end{itemize}
+
+% --- FIGURE 2: PARTIAL DFBB SEARCH TREE ---
+\begin{figure}[!t]
+\centering
+\resizebox{0.98\columnwidth}{!}{%
+\begin{tikzpicture}[
+    root/.style={rectangle, rounded corners=3pt, draw=cpaBlue, very thick, fill=cpaGray, font=\footnotesize\bfseries, align=center, inner sep=5pt},
+    ok/.style={rectangle, rounded corners=3pt, draw=cpaTeal, very thick, fill=cpaTeal!10, font=\footnotesize, align=center, inner sep=4.5pt},
+    pruned/.style={rectangle, rounded corners=3pt, draw=cpaRed, thick, dashed, fill=cpaRed!10, font=\footnotesize, align=center, inner sep=4.5pt},
+    opt/.style={rectangle, rounded corners=3pt, draw=cpaBlue, very thick, fill=cpaGold!25, font=\footnotesize\bfseries, align=center, inner sep=5pt},
+    arr/.style={-{Stealth[length=2.2mm]}, thick}
+]
+    \node[root] (R) {Root: $T_0 \in \mathrm{ACP}$ (Stage 1) \\ $\mathrm{msl}=51,\quad \mathrm{OEFT}_{\min}=37$};
+
+    \node[ok, below left=1.05cm and 0.65cm of R] (P1) {$T_0 \to P_1\,[0,10]$ \\ $\mathrm{OEFT}=37$ \\ \textit{HMDS \& CPA-HS}};
+    \node[ok, below right=1.05cm and 0.65cm of R] (P2) {$T_0 \to P_2\,[0,4]$ \\ $\mathrm{OEFT}=39$ ($+5.41\%$) \\ \textbf{Unlocked in Stage 1}};
+
+    \node[pruned, below=0.95cm of P1] (Hleaf) {HMDS stops (9 DFBB calls) \\ Ends at $\mathbf{MS = 59}$ \\ \scriptsize($39 > 37{\times}1.05 = 38.85$)};
+    \node[opt, below=0.95cm of P2] (Cleaf) {$T_1,T_2,T_5,T_6,T_7{\to}P_0$; \\ $T_3{\to}P_2[4,17],\; T_4{\to}P_1[13,19]$ \\ \textbf{Optimal $\mathbf{MS = 40}$ (Stage 1, Call 28)}};
+
+    \draw[arr, draw=black!75] (R) -- (P1);
+    \draw[arr, draw=cpaTeal] (R) -- node[above right, font=\scriptsize\bfseries, text=cpaTeal, xshift=2pt] {ACP $1.5\lambda_0 = 7.5\%$} (P2);
+    \draw[arr, draw=cpaRed, dashed] (P1) -- (Hleaf);
+    \draw[arr, draw=cpaBlue] (P2) -- (Cleaf);
+\end{tikzpicture}%
+}
+\caption{Partial DFBB search tree at $T_0 \in \mathrm{ACP}$: HMDS discards $T_0 \to P_2$ under its uniform $5\%$ tolerance ($39 > 38.85$) and terminates at $\mathrm{MS}=59$, whereas CPA-HS Stage~1 raises the ACP tolerance to $1.5\lambda_0 = 7.5\%$ ($39 \le 39.775$), reaching the global optimum $\mathrm{MS}=40$ at Stage-1 call~28. A uniform tolerance of at least $5.5\%$ would also admit $T_0 \to P_2$ on this instance (Section~\ref{sec:step4}); aggregate ACP benefits are evaluated in Section~\ref{sec:ablation}.}
+\label{fig:dfbb_tree}
+\end{figure}
+
+\begin{table*}[!t]
+\centering
+\caption{CPA-HS Stage-1 Winning Branch Decisions ($\OavgW$, $\PFTu$, Entering with $\mathrm{msl}=51$, $\ACP=\{T_0,T_1,T_2,T_5,T_7\}$). Bold Marks the Value of the Processor Chosen at That Level}
+\label{tab:stage1_trace}
+\footnotesize
+\begin{tabular}{@{}cccccc@{}}
+\toprule
+\textbf{Idx} & \textbf{Task} & \textbf{Policy ($\mathrm{lim},\lambda$)} & \textbf{Candidate $\OEFT$ ($P_0, P_1, P_2$)} & \textbf{Choice} & \textbf{Mechanism Applied} \\
+\midrule
+0 & $T_0$ & ACP ($3,\, 7.5\%$)  & $45,\; 37,\; \mathbf{39}$ & $P_2\,[0,4]$   & ACP $7.5\%$ threshold ($39 \le 39.775$) \\
+1 & $T_1$ & ACP ($3,\, 7.5\%$)  & $\mathbf{33},\; 32,\; \text{pruned}\,(52)$ & $P_0\,[6,11]$  & ACP $7.5\%$ ($33 \le 34.4$); $P_2$ early-pruned \\
+2 & $T_2$ & ACP ($3,\, 7.5\%$)  & $\mathbf{39},\; 39,\; 39$ & $P_0\,[12,17]$ & 3-way tie $\to$ lowest proc index $P_0$ \\
+3 & $T_5$ & ACP ($3,\, 7.5\%$)  & $\mathbf{39},\; \text{pruned}\,(52),\; \text{pruned}\,(64)$ & $P_0\,[17,35]$ & Early LB pruning eliminates $P_1, P_2$ \\
+4 & $T_3$ & Std ($2,\, 5.0\%$)  & $51,\; 40,\; \mathbf{26}$ & $P_2\,[4,17]$  & Parallel on $P_2$; $40 > 26{\times}1.05$ \\
+5 & $T_6$ & Tail ($1,\, 5.0\%$) & $\mathbf{40},\; \text{pruned}\,(58),\; \text{pruned}\,(64)$ & $P_0\,[35,36]$ & Stage-1 tail pruning ($\mathrm{idx} \ge 5$) \\
+6 & $T_4$ & Tail ($1,\, 5.0\%$) & $47,\; \mathbf{32},\; 37$ & $P_1\,[13,19]$ & Stage-1 tail pruning; uses $3^{\text{rd}}$ proc $P_1$ \\
+7 & $T_7$ & ACP ($3,\, 7.5\%$)  & $\mathbf{40},\; \text{pruned}\,(69),\; \text{pruned}\,(72)$ & $P_0\,[36,40]$ & Global optimum $\mathrm{MS}=40$ \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+% ---------------------------------------------------------
+\subsection{Step 5: Visual Gantt Chart Comparison and Walkthrough Summary}
+
+Fig.~\ref{fig:gantt_compare} compares the resulting 3-processor schedules of HMDS / HMDS-Bl / PEFT ($\MS=59$), HEFT ($\MS=54$), uncapped HMDS ($\MS=48$), and CPA-HS ($\MS=40$). HMDS, HMDS-Bl, and PEFT leave $P_2$ completely unused and delay $T_7$ to $59$. HEFT discovers $T_0 \to P_2\,[0,4]$, but without downstream lookahead assigns $T_2 \to P_2\,[4,10]$ and $T_5 \to P_1\,[28,32]$, incurring an $18$-unit communication penalty to $T_7$ ($\MS=54$). Even uncapped HMDS is blocked at $48$ because append-only scheduling under $\Oh$ cannot insert $T_1$ into $P_0\,[6,11]$ ahead of $T_2\,[12,17]$. CPA-HS co-locates the heavy data chain $(T_1, T_2, T_5, T_6, T_7)$ on $P_0$ while executing $T_0, T_3$ on $P_2$ and $T_4$ on $P_1$, achieving $C^* = 40$ (Table~\ref{tab:walkthrough_results}).
+
+% --- FIGURE 3: 3-PROCESSOR GANTT CHARTS ---
+\begin{figure*}[!t]
+\centering
+\resizebox{0.98\textwidth}{!}{%
+\begin{tikzpicture}[
+    xscale=0.245, yscale=0.58,
+    tbar/.style={draw=black!85, thick, font=\scriptsize\bfseries},
+    hlbar/.style={draw=cpaRed, very thick, pattern=north east lines, pattern color=cpaGold!70, font=\scriptsize\bfseries}
+]
+% ---- PANEL 1: HMDS / HMDS-Bl / PEFT (MS = 59) ----
+\node[anchor=west, font=\small\bfseries, text=cpaRed] at (0, 17.5) {(a) HMDS / HMDS-Bl / PEFT \quad ($\mathrm{Makespan} = 59$, $\mathrm{SLR} = 3.47$)};
+\foreach \p/\y in {P_0/16.2, P_1/14.9, P_2/13.6} {
+    \node[anchor=east, font=\scriptsize\bfseries] at (-0.6, \y) {$\p$};
+    \draw[gray!40, thin] (0, \y-0.4) -- (62, \y-0.4);
+}
+\draw[tbar, fill=cpaGray]    (12, 15.85) rectangle (17, 16.55) node[midway] {$T_1$};
+\draw[tbar, fill=cpaGray]    (17, 15.85) rectangle (24, 16.55) node[midway] {$T_4$};
+\draw[tbar, fill=cpaGray]    (36, 15.85) rectangle (37, 16.55);
+\node[font=\tiny\bfseries, above] at (36.5, 16.55) {$T_6$};
+\draw[tbar, fill=cpaBlue!25] (55, 15.85) rectangle (59, 16.55) node[midway] {$T_7$};
+\draw[tbar, fill=cpaBlue!25] (0,  14.55) rectangle (10, 15.25) node[midway] {$T_0$};
+\draw[tbar, fill=cpaBlue!25] (10, 14.55) rectangle (16, 15.25) node[midway] {$T_2$};
+\draw[tbar, fill=cpaBlue!25] (16, 14.55) rectangle (23, 15.25) node[midway] {$T_3$};
+\draw[tbar, fill=cpaRed!25]  (33, 14.55) rectangle (37, 15.25) node[midway] {$T_5$};
+\draw[-{Stealth[length=1.8mm]}, cpaRed, thick, dotted] (37, 15.25) -- node[above, font=\scriptsize\bfseries, sloped] {$c{=}18$} (55, 15.85);
+\node[font=\scriptsize, text=gray] at (18, 13.6) {(Processor $P_2$ completely unused)};
+\draw[cpaRed, very thick, dashed] (59, 13.2) -- (59, 16.75) node[above, font=\scriptsize\bfseries] {$59$};
+
+% ---- PANEL 2: HEFT (MS = 54) ----
+\node[anchor=west, font=\small\bfseries, text=black!80] at (0, 12.2) {(b) HEFT \quad ($\mathrm{Makespan} = 54$, $\mathrm{SLR} = 3.18$)};
+\foreach \p/\y in {P_0/10.9, P_1/9.6, P_2/8.3} {
+    \node[anchor=east, font=\scriptsize\bfseries] at (-0.6, \y) {$\p$};
+    \draw[gray!40, thin] (0, \y-0.4) -- (62, \y-0.4);
+}
+\draw[tbar, fill=cpaGray]    (6,  10.55) rectangle (11, 11.25) node[midway] {$T_1$};
+\draw[tbar, fill=cpaGray]    (11, 10.55) rectangle (18, 11.25) node[midway] {$T_4$};
+\draw[tbar, fill=cpaGray]    (30, 10.55) rectangle (31, 11.25);
+\node[font=\tiny\bfseries, above] at (30.5, 11.25) {$T_6$};
+\draw[tbar, fill=cpaBlue!25] (50, 10.55) rectangle (54, 11.25) node[midway] {$T_7$};
+\draw[tbar, fill=cpaRed!25]  (28, 9.25)  rectangle (32, 9.95)  node[midway] {$T_5$};
+\draw[tbar, fill=cpaTeal!25] (0,  7.95)  rectangle (4,  8.65)  node[midway] {$T_0$};
+\draw[tbar, fill=cpaTeal!25] (4,  7.95)  rectangle (10, 8.65)  node[midway] {$T_2$};
+\draw[tbar, fill=cpaTeal!25] (10, 7.95)  rectangle (23, 8.65)  node[midway] {$T_3$};
+\draw[-{Stealth[length=1.8mm]}, cpaRed, thick, dotted] (32, 9.95) -- node[above, font=\scriptsize\bfseries, sloped] {$c{=}18$} (50, 10.55);
+\draw[black!75, very thick, dashed] (54, 7.9) -- (54, 11.45) node[above, font=\scriptsize\bfseries] {$54$};
+
+% ---- PANEL 3: UNCAPPED HMDS (MS = 48) ----
+\node[anchor=west, font=\small\bfseries, text=cpaRed!80!black] at (0, 7.05) {(c) HMDS Uncapped ($\mathrm{ops}=3, \lambda=\infty, \mathrm{capT}=10^4$) ~ ($\mathrm{MS} = 48$, $\mathrm{SLR} = 2.82$)};
+\foreach \p/\y in {P_0/5.6, P_1/4.3, P_2/3.0} {
+    \node[anchor=east, font=\scriptsize\bfseries] at (-0.6, \y) {$\p$};
+    \draw[gray!40, thin] (0, \y-0.4) -- (62, \y-0.4);
+}
+\draw[hlbar] (6, 5.25) rectangle (11, 5.95);
+\node[font=\tiny\bfseries, text=cpaRed, above] at (8.5, 5.95) {idle $[6,11]$ wasted};
+\draw[tbar, fill=cpaBlue!25] (12, 5.25) rectangle (17, 5.95) node[midway] {$T_2$};
+\draw[tbar, fill=cpaRed!25]  (17, 5.25) rectangle (22, 5.95) node[midway] {$T_1$};
+\draw[tbar, fill=cpaBlue!25] (22, 5.25) rectangle (40, 5.95) node[midway] {$T_5$ (18)};
+\draw[tbar, fill=cpaBlue!25] (40, 5.25) rectangle (41, 5.95);
+\node[font=\tiny\bfseries, above] at (40.5, 5.95) {$T_6$};
+\draw[tbar, fill=cpaBlue!25] (44, 5.25) rectangle (48, 5.95) node[midway] {$T_7$};
+\draw[tbar, fill=cpaTeal!25] (0,  2.65) rectangle (4,  3.35) node[midway] {$T_0$};
+\draw[tbar, fill=cpaTeal!25] (4,  2.65) rectangle (17, 3.35) node[midway] {$T_3$};
+\draw[tbar, fill=cpaTeal!25] (24, 2.65) rectangle (28, 3.35) node[midway] {$T_4$};
+\draw[cpaRed!80!black, very thick, dashed] (48, 2.6) -- (48, 6.05) node[above, font=\scriptsize\bfseries] {$48$};
+
+% ---- PANEL 4: CPA-HS (MS = 40, GLOBAL OPTIMUM) ----
+\node[anchor=west, font=\small\bfseries, text=cpaBlue] at (0, 1.6) {(d) CPA-HS (Proposed, $\mathrm{ops}_0=2, \lambda_0=5\%$) \quad ($\mathrm{Makespan} = \mathbf{40}$, $\mathrm{SLR} = \mathbf{2.35}$, global optimum)};
+\foreach \p/\y in {P_0/0.3, P_1/-1.0, P_2/-2.3} {
+    \node[anchor=east, font=\scriptsize\bfseries] at (-0.6, \y) {$\p$};
+    \draw[gray!40, thin] (0, \y-0.4) -- (62, \y-0.4);
+}
+\draw[tbar, fill=cpaBlue!30] (6,  -0.05) rectangle (11, 0.65) node[midway] {$T_1$};
+\draw[tbar, fill=cpaBlue!30] (12, -0.05) rectangle (17, 0.65) node[midway] {$T_2$};
+\draw[tbar, fill=cpaBlue!30] (17, -0.05) rectangle (35, 0.65) node[midway] {$T_5$ (18)};
+\draw[tbar, fill=cpaBlue!30] (35, -0.05) rectangle (36, 0.65);
+\node[font=\tiny\bfseries, above] at (35.5, 0.65) {$T_6$};
+\draw[tbar, fill=cpaBlue!30] (36, -0.05) rectangle (40, 0.65) node[midway] {$T_7$};
+\draw[tbar, fill=cpaGold!40] (13, -1.35) rectangle (19, -0.65) node[midway] {$T_4$};
+\draw[tbar, fill=cpaTeal!35] (0,  -2.65) rectangle (4,  -1.95) node[midway] {$T_0$};
+\draw[tbar, fill=cpaTeal!35] (4,  -2.65) rectangle (17, -1.95) node[midway] {$T_3$};
+\draw[cpaTeal, very thick, dashed] (40, -2.7) -- (40, 0.85) node[above, font=\scriptsize\bfseries] {$\mathbf{40}$};
+
+% Time axis
+\draw[-{Stealth[length=2mm]}, thick] (0, -3.3) -- (62.5, -3.3) node[right, font=\scriptsize\bfseries] {Time};
+\foreach \t in {0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60} {
+    \draw (\t, -3.15) -- (\t, -3.45) node[below, font=\scriptsize] {\t};
+}
+\end{tikzpicture}%
+}
+\caption{Three-processor Gantt chart comparison on the 8-task DAG: (a) HMDS/HMDS-Bl/PEFT leave $P_2$ idle ($\mathrm{MS}=59$); (b) HEFT lacks lookahead at $T_5$, incurring $c(T_5,T_7)=18$ ($\mathrm{MS}=54$); (c) even uncapped HMDS wastes the idle gap $[6,11]$ on $P_0$ due to append-only scheduling under $\mathcal{O}_{h}$, stalling at $\mathrm{MS}=48$; (d) CPA-HS uses all three processors concurrently to reach the global optimum $\mathrm{MS}=40$ ($-32.2\%$ vs.\ HMDS/PEFT, $-25.9\%$ vs.\ HEFT, $-16.7\%$ vs.\ uncapped HMDS).}
+\label{fig:gantt_compare}
+\end{figure*}
+
+% --- TABLE 4: WALKTHROUGH RESULTS ---
+\begin{table*}[!t]
+\centering
+\caption{Comparative Results and Diagnostic Variants on the 8-Task, 3-Processor DAG ($\mathrm{CP}_{\min}=17$, Global Optimum $C^* = 40$)}
+\label{tab:walkthrough_results}
+\footnotesize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{Algorithm / Variant} & \textbf{MS} & \textbf{SLR} & \textbf{DFBB Calls} & \textbf{Counted Nodes}$^\ddagger$ & \textbf{Opt.\ Gap} & \textbf{MS Change of CPA-HS} \\
+\midrule
+PEFT~\cite{arabnejad2014peft}             & 59 & 3.47 & 0   & 8   & $+47.5\%$ & $-32.2\%$ \\
+HMDS-Bl~\cite{senapati2021hmds}           & 59 & 3.47 & 0   & 8   & $+47.5\%$ & $-32.2\%$ \\
+HMDS ($\mathrm{ops}=2,\lambda=5\%$)~\cite{senapati2021hmds} & 59 & 3.47 & 9   & 9   & $+47.5\%$ & $-32.2\%$ \\
+HMDS ($\mathrm{ops}=3,\lambda=5\%$)       & 59 & 3.47 & 9   & 9   & $+47.5\%$ & $-32.2\%$ \\
+CPA-HS (Seeds 1--5 only)                  & 57 & 3.35 & 0   & 40  & $+42.5\%$ & $-29.8\%$ \\
+HEFT~\cite{topcuoglu2002heft}             & 54 & 3.18 & 0   & 8   & $+35.0\%$ & $-25.9\%$ \\
+HMDS (Uncapped: $\mathrm{ops}=3, \lambda=\infty$)$^\S$ & 48 & 2.82 & 195 & 195 & $+20.0\%$ & $-16.7\%$ \\
+\textbf{CPA-HS (Final, $\mathrm{ops}_0=2, \lambda_0=5\%$)} & \textbf{40} & \textbf{2.35} & \textbf{48} & \textbf{88} & $\mathbf{0.0\%}$ & (optimum) \\
+\midrule
+\multicolumn{7}{@{}l}{\textit{Diagnostic \& Single-Stage Ablation Variants on This Instance}} \\
+HMDS (Unscaled $\PFTu$, $\mathrm{ops}=2, \lambda=5\%$) & 59 & 3.47 & 9   & 9   & $+47.5\%$ & $-32.2\%$ \\
+HMDS (Unscaled $\PFTu$, uncapped)$^\S$                 & 48 & 2.82 & 202 & 202 & $+20.0\%$ & $-16.7\%$ \\
+HMDS + Insertion ($\mathrm{ops}=2, \lambda=5\%$)       & 59 & 3.47 & 9   & 9   & $+47.5\%$ & $-32.2\%$ \\
+HMDS + Insertion ($\mathrm{ops}=2, \lambda=6\%$)       & 47 & 2.76 & 32  & 32  & $+17.5\%$ & $-14.9\%$ \\
+HMDS + Insertion (uncapped)$^\S$                       & 40 & 2.35 & 104 & 104 & $0.0\%$   & $0.0\%$ \\
+CPA-HS (1-Stage Uniform $\lambda=5\%$, no ACP)         & 51 & 3.00 & 13  & 53  & $+27.5\%$ & $-21.6\%$ \\
+CPA-HS (1-Stage Uniform $\lambda=6\%$, no ACP)         & 40 & 2.35 & 29  & 69  & $0.0\%$   & $0.0\%$ \\
+CPA-HS (1-Stage ACP-Focused, $\lambda_0=5\%$)          & 40 & 2.35 & 30  & 70  & $0.0\%$   & $0.0\%$ \\
+\bottomrule
+\addlinespace[2pt]
+\multicolumn{7}{@{}p{0.96\textwidth}@{}}{\scriptsize $^\ddagger$List schedulers place $|V|=8$ tasks (our harness executes HMDS-Bl through the DFBB engine with $\mathrm{ops}=1$, logging $|V|+1=9$ calls including the leaf). CPA-HS: $40$ seed nodes ($5\times|V|$) $+$ $48$ DFBB calls ($30$ Stage~1 $+$ $12$ Stage~2 $+$ $6$ Stage~3) $= 88$. \; $^\S$Diagnostic runs with $\mathrm{ops}=3, \lambda=\infty, \capT=10^4$.}
+\end{tabular}%
+}
+\end{table*}
+
+% =========================================================================
+\section{Experimental Evaluation}
+\label{sec:eval}
+
+We evaluate CPA-HS in C++17 against seven baseline schedulers from~\cite{senapati2021hmds}: HEFT~\cite{topcuoglu2002heft}, PEFT~\cite{arabnejad2014peft}, PALG~\cite{alebrahim2017palg}, PPTS~\cite{djigal2019ppts}, PSLS~\cite{zhao2019psls}, HMDS-Bl, and HMDS~\cite{senapati2021hmds}. Deterministic makespans and SLRs are reproducible across platforms via a portable SplitMix64/MT19937-64 seed schedule (\texttt{seed=2021106}). All wall-clock timings, sensitivity sweeps, and equal-time comparisons (Tables~\ref{tab:suite_summary} and~\ref{tab:eqtime}) were measured on a single platform: a 13th~Gen Intel Core i5-13420H processor with $16\,\mathrm{GiB}$ RAM running Fedora Linux~44 (kernel~7.2.9), compiled with GCC~16.2.1 (\texttt{-O3 -std=c++17}) and executed single-threaded using a nanosecond monotonic clock (\texttt{std::chrono::steady\_clock}). Every generated schedule is verified by an automated checker enforcing WCET durations, precedence-plus-communication constraints, processor non-overlap, and $\mathrm{SLR} \ge 1$; zero invalid schedules occurred across all $152{,}108$ benchmark instances and all sensitivity/ablation runs.
+
+\subsection{Benchmark Suites and Baseline Reproducibility Audit}
+\label{sec:setup_audit}
+
+Following Section~5.1 of~\cite{senapati2021hmds}, we evaluate four DAG suites under default parameters $\mathrm{ops}_0=2$, $\lambda_0=5\%$, $\capT=2^{10}=1024$, and $\delta=0.1$:
+\begin{enumerate}
+    \item \textbf{Random DAGs ($n=150{,}000$):} $|V|\in\{10,20,30,40,50\}$, shape $\alpha\in\{0.5,1,2\}$, $|\Proc|\in\{4,8,16,32\}$, $\overline{\omega}_{\mathrm{DAG}}\in\{40,80,120,160,200\}$, $\sigma\in\{10,20,30\}$, heterogeneity $\beta\in\{0.1,0.25,0.5,0.75,1\}$, $\mathrm{CCR}\in\{0.1,0.5,1,2,5\}$, and mean bandwidth $\overline{B}\in\{5,10\}$.
+    \item \textbf{Gaussian Elimination ($n=1{,}000$):} Matrix size $\nu\in\{6,7,8,9,10\}$ ($|V|\in\{20,27,35,44,54\}$), full grid over $|\Proc|$, $\mathrm{CCR}$, and $\beta$ ($2$ replicates per cell).
+    \item \textbf{Gaussian Elimination --- Large ($n=108$):} $|V|\in\{54,77,104,135,170,209\}$, $|\Proc|\in\{4,8\}$, fixed $\mathrm{CCR}=0.5$ and $\beta=0.75$.
+    \item \textbf{Epigenomics ($n=1{,}000$):} Scientific workflow~\cite{juve2013workflows} with parallel branches $\theta\in\{6,7,8,9,10\}$ ($|V|\in\{28,32,36,40,44\}$), full grid over $|\Proc|$, $\mathrm{CCR}$, and $\beta$.
+\end{enumerate}
+
+\textbf{Baseline Reproducibility Audit:} Comparing our pairwise random-DAG matrix (Table~\ref{tab:pairwise_random}) against Table~2 of~\cite{senapati2021hmds} reveals a notable discrepancy that we document explicitly: while the internal HMDS vs.\ HMDS-Bl comparison matches~\cite{senapati2021hmds} closely ($79.6\% / 20.4\% / 0.0\%$ vs.\ $77.6\% / 22.4\% / 0.0\%$), HMDS-Bl vs.\ HEFT drops from $55.4\% / 5.3\% / 39.3\%$ in~\cite{senapati2021hmds} to $40.7\% / 4.0\% / 55.3\%$ here, and HMDS vs.\ HEFT drops from $85.2\% / 5.5\% / 9.3\%$ to $70.1\% / 4.8\% / 25.1\%$. Auditing our baseline implementations identified three concrete causes:
+\begin{itemize}
+    \item \emph{Insertion asymmetry:} Consistent with their reference papers, our HEFT, PEFT, PPTS, and PSLS implementations use idle-slot insertion (\textsc{EstInsertion}), whereas HMDS-Bl and HMDS strictly follow Eq.~(3) of~\cite{senapati2021hmds} (append-only). On a 3{,}000-graph diagnostic sample, switching PEFT to append-only flips HMDS-Bl vs.\ PEFT from losing ($29.5/34.3/36.2\%$) to winning ($31.9/48.1/20.0\%$), and switching HEFT to append-only raises HMDS-Bl vs.\ HEFT from $41.1\%$ to $44.5\%$ (and HMDS vs.\ HEFT from $69.5\%$ to $73.2\%$).
+    \item \emph{Stronger lookahead baselines:} Our PALG baseline implements a one-step optimistic child-EFT lookahead with insertion over HEFT's upward rank rather than AlEbrahim and Ahmad's exact prioritization heuristic~\cite{alebrahim2017palg}; consequently it beats HEFT ($46.7\%$ vs.\ $43.4\%$), whereas PALG loses to HEFT on $80.0\%$ of cases in~\cite{senapati2021hmds}. Likewise, PSLS combines actual link bandwidths with idle-slot insertion. As a result, our non-HMDS list baselines are \emph{stronger} than those in~\cite{senapati2021hmds}: PSLS slightly edges out HMDS in average SLR on Random DAGs ($3.6578$ vs.\ $3.6799$, though HMDS still wins $56.2\%$ vs.\ $30.0\%$ head-to-head), and all four insertion-enabled lookahead baselines (PEFT, PALG, PPTS, PSLS) beat append-only HMDS on GE-Large ($1.8608$--$1.8941$ vs.\ $1.9210$; Table~\ref{tab:suite_summary}) once large graph sizes ($|V|$ up to $209$) exhaust HMDS's node budget.
+    \item \emph{Random graph edge density:} Because~\cite{senapati2021hmds} does not publish exact inter-level edge probabilities, our generator uses $p_{\mathrm{adj}}=0.25$ and $p_{\mathrm{skip}}=0.08$, which shifts relative list-scheduler rankings.
+\end{itemize}
+Thus, only the internal HMDS vs.\ HMDS-Bl win/tie/loss closely reproduces~\cite{senapati2021hmds}; however, all eight schedulers share identical graphs and cost models, and CPA-HS achieves the lowest average SLR across all four suites even against these strengthened insertion-enabled baselines (Table~\ref{tab:suite_summary}).
+
+\subsection{Overall Comparative Performance Across Four Suites}
+\label{sec:overall_results}
+
+Table~\ref{tab:pairwise_random} reports the full pairwise Better/Equal/Worse matrix on $150{,}000$ random DAGs, and Table~\ref{tab:suite_summary} summarizes average SLR for all eight schedulers alongside CPA-HS vs.\ HMDS gains and single-threaded runtimes across all four suites. CPA-HS achieves the lowest average SLR among all eight algorithms on every suite:
+\begin{itemize}
+    \item \textbf{Random DAGs ($n=150{,}000$):} CPA-HS attains average SLR $3.5325$ vs.\ $3.6799$ for HMDS ($-4.01\%$ SLR reduction, $+4.17\%$ AIS, $62.8\%$ better / $32.2\%$ equal / $5.0\%$ worse; two-sided sign-test $p < 10^{-300}$), $3.6578$ for PSLS ($-3.43\%$), $3.8779$ for PEFT ($-8.91\%$), $3.8846$ for PALG ($-9.07\%$), $3.9031$ for HEFT ($-9.50\%$), $3.9230$ for PPTS ($-9.95\%$), and $3.9268$ for HMDS-Bl ($-10.04\%$, $0.0\%$ worse).
+    \item \textbf{Gaussian Elimination ($n=1{,}000$):} CPA-HS lowers average SLR from $3.0658$ (HMDS) to $2.9633$ ($-3.35\%$, $55.1 / 40.9 / 4.0\%$, $p = 6.17\times 10^{-116}$) and $-14.72\%$ below HEFT.
+    \item \textbf{Gaussian Elimination --- Large ($n=108$, $|V|=54$--$209$):} Gains widen sharply with DAG size, reaching $-5.63\%$ below HMDS ($1.8129$ vs.\ $1.9210$; $87.0 / 10.2 / 2.8\%$) and $-2.58\%$ below the strongest baseline PSLS ($1.8608$), with the CPA-HS vs.\ HMDS reduction rising monotonically from $-1.45\%$ at $|V|=54$ to $-8.24\%$ at $|V|=209$.
+    \item \textbf{Epigenomics ($n=1{,}000$):} CPA-HS lowers average SLR from $3.0777$ (HMDS) to $2.9836$ ($-3.06\%$, $62.6 / 31.1 / 6.3\%$, $p = 1.51\times 10^{-117}$) and $-15.82\%$ below HEFT.
+\end{itemize}
+
+Fig.~\ref{fig:slr_trends} shows how CPA-HS compares with HEFT, PEFT, PSLS (its closest competitor on Random DAGs), HMDS-Bl, and HMDS across $|V|$, $|\Proc|$, $\mathrm{CCR}$, and $\beta$ on the $150{,}000$ random DAGs. The relative gain over HMDS grows steadily with task count ($3.20\%$ at $|V|=10$ to $4.61\%$ at $|V|=50$), communication-to-computation ratio ($1.43\%$ at $\mathrm{CCR}=0.1$ to $6.35\%$ at $\mathrm{CCR}=5$, where idle-slot insertion reclaims larger transfer gaps), heterogeneity ($2.97\%$ at $\beta=0.1$ to $4.45\%$ at $\beta=1$), and DAG width ($2.98\%$ at $\alpha=0.5$ to $4.51\%$ at $\alpha=2$). On the single-threaded i5-13420H testbed, CPA-HS incurs $1.13\times$ (Random) to $1.76\times$ (GE-Large) the mean wall-clock time of HMDS at equal node budget $\capT=2^{10}$, motivating the equal-time analysis in Section~\ref{sec:eqtime}.
+
+% --- TABLE 5: PAIRWISE RANDOM DAGS ---
+\begin{table*}[!t]
+\centering
+\caption{Pairwise Makespan Comparison (Better\% / Equal\% / Worse\% of Row vs.\ Column) on $150{,}000$ Random DAGs ($\mathrm{ops}=2, \lambda=5\%, \capT=2^{10}$)}
+\label{tab:pairwise_random}
+\footnotesize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+\textbf{Row vs.\ Col} & \textbf{HEFT} & \textbf{PEFT} & \textbf{PALG}$^\dagger$ & \textbf{PPTS} & \textbf{PSLS} & \textbf{HMDS-Bl} & \textbf{HMDS} & \textbf{CPA-HS} \\
+\midrule
+\textbf{CPA-HS} & \textbf{83.9/5.5/10.6} & \textbf{88.6/10.7/0.7} & \textbf{83.8/9.3/6.8} & \textbf{87.4/10.1/2.5} & \textbf{72.0/12.3/15.7} & \textbf{86.0/14.0/0.0} & \textbf{62.8/32.2/5.0} & -- \\
+HMDS            & 70.1/4.8/25.1 & 78.2/14.6/7.2 & 70.0/8.5/21.5 & 76.6/9.2/14.2 & 56.2/13.9/30.0 & 79.6/20.4/0.0 & -- & 5.0/32.2/62.8 \\
+HMDS-Bl         & 40.7/4.0/55.3 & 30.0/34.8/35.1 & 37.8/8.0/54.1 & 44.3/8.8/46.8 & 20.1/17.5/62.4 & -- & 0.0/20.4/79.6 & 0.0/14.0/86.0 \\
+PSLS            & 61.2/4.3/34.6 & 66.5/16.4/17.1 & 59.7/6.9/33.4 & 63.3/8.3/28.4 & -- & 62.4/17.5/20.1 & 30.0/13.9/56.2 & 15.7/12.3/72.0 \\
+PPTS            & 42.0/8.6/49.5 & 43.5/12.1/44.4 & 38.3/9.2/52.4 & -- & 28.4/8.3/63.3 & 46.8/8.8/44.3 & 14.2/9.2/76.6 & 2.5/10.1/87.4 \\
+PALG$^\dagger$  & 46.7/9.9/43.4 & 54.2/6.4/39.4 & -- & 52.4/9.2/38.3 & 33.4/6.9/59.7 & 54.1/8.0/37.8 & 21.5/8.5/70.0 & 6.8/9.3/83.8 \\
+PEFT            & 41.5/5.6/52.8 & -- & 39.4/6.4/54.2 & 44.4/12.1/43.5 & 17.1/16.4/66.5 & 35.1/34.8/30.0 & 7.2/14.6/78.2 & 0.7/10.7/88.6 \\
+HEFT            & -- & 52.8/5.6/41.5 & 43.4/9.9/46.7 & 49.5/8.6/42.0 & 34.6/4.3/61.2 & 55.3/4.0/40.7 & 25.1/4.8/70.1 & 10.6/5.5/83.9 \\
+\bottomrule
+\addlinespace[2pt]
+\multicolumn{9}{@{}p{0.98\textwidth}@{}}{\scriptsize $^\dagger$See Section~\ref{sec:setup_audit} for the baseline reproducibility audit explaining insertion asymmetry and our one-step child-EFT lookahead PALG variant relative to Table~2 of~\cite{senapati2021hmds}.}
+\end{tabular}%
+}
+\end{table*}
+
+% --- TABLE 6: COMPLETE 8-ALGORITHM CROSS-SUITE SUMMARY (i5-13420H LINUX 1T RUNTIMES) ---
+\begin{table*}[!t]
+\centering
+\caption{Average SLR of All Eight Schedulers, CPA-HS vs.\ HMDS Gain, and Single-Threaded Runtime Across All Four Benchmark Suites}
+\label{tab:suite_summary}
+\footnotesize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccccccccccc@{}}
+\toprule
+\textbf{Suite ($n$)} & \textbf{HEFT} & \textbf{PEFT} & \textbf{PALG}$^\dagger$ & \textbf{PPTS} & \textbf{PSLS} & \textbf{HMDS-Bl} & \textbf{HMDS} & \textbf{CPA-HS} & \textbf{SLR Red.} & \textbf{W / T / L (\%)} & \textbf{HMDS ms}$^\star$ & \textbf{CPA-HS ms}$^\star$ \\
+\midrule
+Random ($150{,}000$)       & 3.9031 & 3.8779 & 3.8846 & 3.9230 & 3.6578 & 3.9268 & 3.6799 & \textbf{3.5325} & $-4.01\%$ & 62.8 / 32.2 / 5.0 & 3.36 & 3.79  \\
+Gaussian Elim.\ ($1{,}000$)& 3.4749 & 3.2837 & 3.3977 & 3.2779 & 3.2342 & 3.3243 & 3.0658 & \textbf{2.9633} & $-3.35\%$ & 55.1 / 40.9 / 4.0 & 1.68 & 2.37  \\
+GE-Large ($108$)           & 1.9419 & 1.8712 & 1.8941 & 1.8775 & 1.8608 & 1.9721 & 1.9210 & \textbf{1.8129} & $-5.63\%$ & 87.0 / 10.2 / 2.8 & 5.76 & 10.15 \\
+Epigenomics ($1{,}000$)    & 3.5445 & 3.3691 & 3.3928 & 3.3539 & 3.2236 & 3.3937 & 3.0777 & \textbf{2.9836} & $-3.06\%$ & 62.6 / 31.1 / 6.3 & 1.35 & 2.21  \\
+\bottomrule
+\addlinespace[2pt]
+\multicolumn{13}{@{}p{0.98\textwidth}@{}}{\scriptsize $^\star$Mean single-instance wall-clock time on the i5-13420H Fedora~44 testbed (GCC~16.2.1 \texttt{-O3}, single-threaded): full suite for GE ($n=1{,}000$), GE-Large ($n=108$), and Epigenomics ($n=1{,}000$), and the exact first $1{,}000$ seeded instances for Random. Corresponding HMDS-Bl mean runtimes are $0.034$, $0.028$, $0.033$, and $0.022\,\mathrm{ms}$. All relative SLR reductions and AIS percentages are computed from full-precision mean SLRs prior to four-decimal rounding.}
+\end{tabular}%
+}
+\end{table*}
+
+% --- FIGURE 4: PGFPLOTS SLR TRENDS ON 150,000 RANDOM DAGS (INCLUDING PSLS + FIXED LEGEND SPACING!) ---
+\begin{figure*}[!t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}
+\begin{axis}[
+    name=ax1, width=4.8cm, height=3.8cm,
+    title={\scriptsize (a) Tasks $|V|$}, xlabel={\scriptsize $|V|$}, ylabel={\scriptsize Avg.\ SLR},
+    xtick={10,20,30,40,50}, ymin=2.9, ymax=4.5, grid=major, grid style={gray!20},
+    tick label style={font=\tiny}, legend to name=slrleg, legend columns=6,
+    legend style={font=\scriptsize, draw=none, column sep=4pt}
+]
+\addplot[cpaRed, thick, mark=triangle*, mark size=1.4pt] coordinates {(10,3.533)(20,3.824)(30,3.955)(40,4.022)(50,4.177)};
+\addlegendentry{HEFT}
+\addplot[cpaGold!85!black, thick, mark=diamond*, mark size=1.5pt] coordinates {(10,3.339)(20,3.769)(30,3.956)(40,4.071)(50,4.251)};
+\addlegendentry{PEFT}
+\addplot[cpaPurple, thick, densely dotted, mark=o, mark size=1.4pt] coordinates {(10,3.110)(20,3.547)(30,3.740)(40,3.855)(50,4.032)};
+\addlegendentry{PSLS}
+\addplot[black!60, thick, dashed, mark=x, mark size=1.6pt] coordinates {(10,3.333)(20,3.806)(30,4.016)(40,4.140)(50,4.335)};
+\addlegendentry{HMDS-Bl}
+\addplot[cpaBlue, thick, mark=square*, mark size=1.3pt] coordinates {(10,3.188)(20,3.541)(30,3.703)(40,3.867)(50,4.095)};
+\addlegendentry{HMDS}
+\addplot[cpaTeal, very thick, mark=*, mark size=1.4pt] coordinates {(10,3.086)(20,3.403)(30,3.562)(40,3.700)(50,3.906)};
+\addlegendentry{\textbf{CPA-HS}}
+\end{axis}
+
+\begin{axis}[
+    name=ax2, at={(ax1.south east)}, xshift=0.85cm, width=4.8cm, height=3.8cm,
+    title={\scriptsize (b) Processors $|\Proc|$}, xlabel={\scriptsize $|\Proc|$},
+    symbolic x coords={4,8,16,32}, xtick=data, ymin=2.2, ymax=6.1, grid=major, grid style={gray!20},
+    tick label style={font=\tiny}
+]
+\addplot[cpaRed, thick, mark=triangle*, mark size=1.4pt] coordinates {(4,2.647)(8,3.076)(16,4.046)(32,5.852)};
+\addplot[cpaGold!85!black, thick, mark=diamond*, mark size=1.5pt] coordinates {(4,2.665)(8,3.078)(16,4.015)(32,5.762)};
+\addplot[cpaPurple, thick, densely dotted, mark=o, mark size=1.4pt] coordinates {(4,2.554)(8,2.919)(16,3.780)(32,5.385)};
+\addplot[black!60, thick, dashed, mark=x, mark size=1.6pt] coordinates {(4,2.733)(8,3.127)(16,4.056)(32,5.799)};
+\addplot[cpaBlue, thick, mark=square*, mark size=1.3pt] coordinates {(4,2.546)(8,2.930)(16,3.810)(32,5.442)};
+\addplot[cpaTeal, very thick, mark=*, mark size=1.4pt] coordinates {(4,2.433)(8,2.811)(16,3.662)(32,5.232)};
+\end{axis}
+
+\begin{axis}[
+    name=ax3, at={(ax2.south east)}, xshift=0.85cm, width=4.8cm, height=3.8cm,
+    title={\scriptsize (c) Comm.\ Ratio $\mathrm{CCR}$}, xlabel={\scriptsize $\mathrm{CCR}$},
+    symbolic x coords={0.1,0.5,1,2,5}, xtick=data, ymin=1.0, ymax=8.4, grid=major, grid style={gray!20},
+    tick label style={font=\tiny}
+]
+\addplot[cpaRed, thick, mark=triangle*, mark size=1.4pt] coordinates {(0.1,1.369)(0.5,2.203)(1,3.170)(2,4.752)(5,8.042)};
+\addplot[cpaGold!85!black, thick, mark=diamond*, mark size=1.5pt] coordinates {(0.1,1.386)(0.5,2.217)(1,3.192)(2,4.752)(5,7.862)};
+\addplot[cpaPurple, thick, densely dotted, mark=o, mark size=1.4pt] coordinates {(0.1,1.384)(0.5,2.165)(1,3.058)(2,4.482)(5,7.219)};
+\addplot[black!60, thick, dashed, mark=x, mark size=1.6pt] coordinates {(0.1,1.388)(0.5,2.202)(1,3.174)(2,4.769)(5,8.122)};
+\addplot[cpaBlue, thick, mark=square*, mark size=1.3pt] coordinates {(0.1,1.346)(0.5,2.108)(1,3.002)(2,4.461)(5,7.503)};
+\addplot[cpaTeal, very thick, mark=*, mark size=1.4pt] coordinates {(0.1,1.327)(0.5,2.074)(1,2.939)(2,4.314)(5,7.027)};
+\end{axis}
+
+\begin{axis}[
+    name=ax4, at={(ax3.south east)}, xshift=0.85cm, width=4.8cm, height=3.8cm,
+    title={\scriptsize (d) Heterogeneity $\beta$}, xlabel={\scriptsize $\beta$},
+    symbolic x coords={0.1,0.25,0.5,0.75,1}, xtick=data, ymin=1.8, ymax=6.0, grid=major, grid style={gray!20},
+    tick label style={font=\tiny}
+]
+\addplot[cpaRed, thick, mark=triangle*, mark size=1.4pt] coordinates {(0.1,2.099)(0.25,2.559)(0.5,3.912)(0.75,5.113)(1,5.823)};
+\addplot[cpaGold!85!black, thick, mark=diamond*, mark size=1.5pt] coordinates {(0.1,2.142)(0.25,2.599)(0.5,3.907)(0.75,5.033)(1,5.699)};
+\addplot[cpaPurple, thick, densely dotted, mark=o, mark size=1.4pt] coordinates {(0.1,2.065)(0.25,2.485)(0.5,3.686)(0.75,4.715)(1,5.330)};
+\addplot[black!60, thick, dashed, mark=x, mark size=1.6pt] coordinates {(0.1,2.174)(0.25,2.636)(0.5,3.953)(0.75,5.095)(1,5.767)};
+\addplot[cpaBlue, thick, mark=square*, mark size=1.3pt] coordinates {(0.1,2.065)(0.25,2.483)(0.5,3.701)(0.75,4.759)(1,5.383)};
+\addplot[cpaTeal, very thick, mark=*, mark size=1.4pt] coordinates {(0.1,2.004)(0.25,2.398)(0.5,3.553)(0.75,4.555)(1,5.144)};
+\end{axis}
+
+\node[above=0.72cm of $(ax2.north)!0.5!(ax3.north)$] {\pgfplotslegendfromname{slrleg}};
+\end{tikzpicture}%
+}
+\caption{Average SLR across $150{,}000$ random DAGs as a function of (a)~task count $|V|$, (b)~processor count $|\Proc|$, (c)~communication-to-computation ratio $\mathrm{CCR}$, and (d)~heterogeneity $\beta$. CPA-HS maintains the lowest SLR across every regime, outperforming both HMDS and its closest list-based competitor PSLS, with relative gains over HMDS peaking at high $\mathrm{CCR}$ ($6.35\%$) and large $|V|$ ($4.61\%$).}
+\label{fig:slr_trends}
+\end{figure*}
+
+\subsection{Parameter Sensitivity \texorpdfstring{($\mathrm{ops}, \lambda, \capT$)}{(ops, lambda, capT)}}
+\label{sec:sensitivity}
+
+Following Experiments~4--6 of~\cite{senapati2021hmds}, we swept $\mathrm{ops}\in\{1,2,3,4\}$, $\lambda\in\{1,3,5,10,15,20,100\}\%$, and $\capT\in\{2^1,2^2,2^4,2^6,2^8,2^{10},2^{12}\}$ on Gaussian Elimination ($|\Proc|=4, \mathrm{CCR}=0.5, \beta=0.75, |V|\in\{20,27,35,44,54\}$, $100$ graphs per size $=500$ graphs):
+\begin{itemize}
+    \item \textbf{Branching width ($\mathrm{ops}$):} At $\capT=2^{12}$, CPA-HS dominates HMDS at every equal $\mathrm{ops}$ setting: W/T/L is $82.2/17.8/0.0\%$ at $\mathrm{ops}=1$, $50.6/47.0/2.4\%$ at $\mathrm{ops}=2$, $48.6/47.6/3.8\%$ at $\mathrm{ops}=3$, and $48.2/47.2/4.6\%$ at $\mathrm{ops}=4$ (all $p < 10^{-46}$). Under a finite node budget, raising $\mathrm{ops}$ beyond $2$ slightly \emph{degrades} average SLR on larger graphs (at $|V|=54$, moving $\mathrm{ops}: 2 \to 3$ changes SLR by $-0.41\%$ for HMDS and $-0.20\%$ for CPA-HS) because wider shallow branching exhausts $B$ higher in the tree.
+    \item \textbf{Tolerance ($\lambda$) and budget-induced non-monotonicity:} At $\mathrm{ops}_0=2, \capT=2^{10}$, CPA-HS attains pooled AIS of $4.92\%$ at $\lambda_0=5\%$ vs.\ $3.61\%$ for HMDS ($8.71\%$ vs.\ $5.89\%$ at $|V|=54$), winning $56.6\%$ and losing only $0.8\%$ ($p=2.26\times 10^{-78}$), with pooled Average Slowdown (ASD vs.\ HMDS-Bl) of $292.4\times$ vs.\ $159.0\times$ ($2.57\,\mathrm{ms}$ vs.\ $1.70\,\mathrm{ms}$ at $|V|=54$). Unlike the uncapped sweep of~\cite{senapati2021hmds} (where larger $\lambda$ is monotonically non-decreasing in quality), under a finite node budget $\capT=2^{10}$, AIS is \emph{non-monotonic} in $\lambda$: at $|V|=54$, $\lambda=5\%$ outperforms $\lambda=100\%$ for both HMDS ($5.89\%$ vs.\ $5.57\%$, i.e., $105.4\%$ of the $\lambda=100\%$ gain) and CPA-HS ($8.71\%$ vs.\ $8.28\%$, $104.7\%$; pooled $4.92\%$ vs.\ $4.82\%$, $102.0\%$). Overly permissive tolerances admit weak branches near the root that consume $B$ prematurely, confirming $\lambda_0=5\%$ as a strong finite-budget operating point.
+    \item \textbf{Node budget ($\capT$):} At $|V|=54$ and $\lambda=5\%$, CPA-HS achieves AIS of $6.02\%$ even at $\capT=2^1$ (vs.\ $1.37\%$ for HMDS) and $8.96\%$ at $\capT=2^{12}$ (vs.\ $6.29\%$ for HMDS). On Epigenomics ($n=500$, $|V|\in\{28,\dots,44\}$, $|\Proc|=4, \mathrm{CCR}=0.5, \beta=0.75$), pooled AIS at $\lambda=5\%$ reaches $13.01\%$ for CPA-HS vs.\ $8.80\%$ for HMDS at $\capT=2^{10}$ ($93.8/5.6/0.6\%$ at equal node budget, $p=2.87\times 10^{-135}$).
+\end{itemize}
+
+\subsection{Equal-Wall-Clock-Time Fairness}
+\label{sec:eqtime}
+
+Because CPA-HS nodes perform interval insertion and occasional ACP tracing, an equal-node-budget comparison gives CPA-HS $1.13\times$--$1.76\times$ more wall-clock time than HMDS across our four suites (Table~\ref{tab:suite_summary}). To test whether CPA-HS's gains survive at \emph{equal wall-clock time}, we ran CPA-HS single-threaded at every budget $\capT \in \{2^1, 2^2, 2^4, 2^6, 2^8, 2^{10}, 2^{12}\}$ on both Gaussian Elimination ($n=500$) and Epigenomics ($n=500$), and then gave uncapped HMDS ($\capT=2^{40}, \lambda=5\%$) an exact wall-clock deadline equal to CPA-HS's measured nanosecond runtime on the same graph (\texttt{HMDS\_tm}), polling the monotonic clock every $8$ nodes for deadlines below $500\,\mu\mathrm{s}$ and every $64$ nodes otherwise. Table~\ref{tab:eqtime} reports the complete results:
+
+\begin{itemize}
+    \item \textbf{Standard and larger budgets ($\capT \ge 2^6$ on GE; $\capT \ge 2^8$ on Epigenomics):} CPA-HS beats time-matched HMDS by wide, highly significant margins. At the default $\capT=2^{10}$, CPA-HS wins $57.0\%$ vs.\ $1.2\%$ on Gaussian Elimination ($p=4.11\times 10^{-76}$, SLR $1.5275$ vs.\ $1.5483$) and $93.4\%$ vs.\ $1.4\%$ on Epigenomics ($p=4.25\times 10^{-128}$, SLR $1.6896$ vs.\ $1.7537$). At $\capT=2^{10}$, \texttt{HMDS\_tm} exhausts its entire pruned search tree before the deadline expires on $74.2\%$ of GE and $84.8\%$ of Epigenomics graphs (rising to $82.0\%$ and $91.6\%$ at $\capT=2^{12}$), indicating that on the large majority of instances extra time at $\lambda=5\%$ cannot close the gap. Moreover, even if HMDS redirected unused time into wider search parameters, Experiments~4 and~5 (Section~\ref{sec:sensitivity}) show that HMDS's pooled GE AIS peaks at $3.71\%$ across all $\lambda \in [1\%, 100\%]$ (and does not improve for $\mathrm{ops} > 2$), remaining well below CPA-HS's $4.92\%$ at default $(\mathrm{ops}_0=2, \lambda_0=5\%)$---indicating a structural rather than runtime-driven advantage.
+    \item \textbf{Intermediate budgets ($\capT = 2^4$--$2^6$):} On Gaussian Elimination, CPA-HS already achieves a strong margin at $\capT=2^4$ ($55.4\%$ wins vs.\ $7.6\%$ losses, $p=5.59\times 10^{-46}$). On Epigenomics, however, CPA-HS still loses on $22.8\%$ of graphs at $\capT=2^4$ (and $12.8\%$ at $\capT=2^6$) because HMDS's lighter append-only nodes explore more of the wider parallel workflow within $<0.2\,\mathrm{ms}$, before losses drop to $6.6\%$ at $\capT=2^8$ and $1.4\%$ at $\capT=2^{10}$.
+    \item \textbf{Very small budgets ($\capT \in \{2^1, 2^2\}$):} Although CPA-HS retains a slightly lower mean SLR and positive net wins, loss rates are substantial ($32.0\%$ / $25.6\%$ on GE; $40.6\%$ / $39.2\%$ on Epigenomics) because Phase~1's two-table setup leaves fewer microseconds for search, and $\capT < 5$ skips Seed~5, causing CPA-HS to lose to HMDS-Bl on $11.8\%$--$15.8\%$ ($\capT=2^1$) and $1.8\%$--$2.0\%$ ($\capT=2^2$) of graphs. Consequently, $\capT \ge 16$ ($2^4$) is the minimum budget needed to avoid HMDS-Bl regressions, while $\capT \ge 2^6$--$2^{10}$ (still $\le 1.5\,\mathrm{ms}$ per graph) is recommended for consistently low equal-time loss rates across both workflow structures.
+\end{itemize}
+
+% --- TABLE 7: COMPLETE 7-POINT EQUAL-TIME COMPARISON ON i5-13420H ---
+\begin{table*}[!t]
+\centering
+\caption{Equal-Wall-Clock-Time Comparison on Gaussian Elimination ($n=500$) and Epigenomics ($n=500$) Across All Seven Budgets (i5-13420H, Single-Threaded, Nanosecond Clock, $\lambda=5\%$). \texttt{HMDS\_tm} Runs Uncapped Until CPA-HS's Measured Time Expires}
+\label{tab:eqtime}
+\footnotesize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llcccccccc@{}}
+\toprule
+\textbf{Suite ($n$)} & \textbf{Budget $\capT$} & \textbf{CPA SLR} & \textbf{HMDS\_tm SLR} & \textbf{CPA ms} & \textbf{HMDS\_tm ms} & \textbf{HMDS Done\%} & \textbf{CPA $>$ Bl\%} & \textbf{CPA vs.\ HMDS\_tm W/T/L (\%)} & \textbf{Sign-Test $p$} \\
+\midrule
+\multirow{7}{*}{GE ($500$)}
+ & $2^1$    & 1.5586 & 1.5727 & 0.014 & 0.015 & 13.8\% & 11.8\% & 47.8 / 20.2 / 32.0 & $8.98\times 10^{-5}$ \\
+ & $2^2$    & 1.5514 & 1.5684 & 0.014 & 0.014 & 24.0\% & 2.0\%  & 48.6 / 25.8 / 25.6 & $2.44\times 10^{-9}$ \\
+ & $2^4$    & 1.5349 & 1.5592 & 0.042 & 0.039 & 43.4\% & 0.0\%  & 55.4 / 37.0 / 7.6  & $5.59\times 10^{-46}$ \\
+ & $2^6$    & 1.5308 & 1.5545 & 0.112 & 0.095 & 55.4\% & 0.0\%  & 57.0 / 39.6 / 3.4  & $6.70\times 10^{-64}$ \\
+ & $2^8$    & 1.5287 & 1.5505 & 0.324 & 0.250 & 67.0\% & 0.0\%  & 57.0 / 41.0 / 2.0  & $3.84\times 10^{-71}$ \\
+ & $2^{10}$ & \textbf{1.5275} & 1.5483 & 0.944 & 0.647 & \textbf{74.2\%} & 0.0\% & \textbf{57.0 / 41.8 / 1.2} & $4.11\times 10^{-76}$ \\
+ & $2^{12}$ & 1.5266 & 1.5477 & 2.649 & 1.438 & 82.0\% & 0.0\%  & 57.0 / 42.0 / 1.0  & $1.69\times 10^{-77}$ \\
+\midrule
+\multirow{7}{*}{Epi ($500$)}
+ & $2^1$    & 1.8106 & 1.8364 & 0.018 & 0.019 & 1.6\%  & 15.8\% & 58.0 / 1.4 / 40.6  & $1.03\times 10^{-4}$ \\
+ & $2^2$    & 1.7955 & 1.8241 & 0.018 & 0.019 & 2.8\%  & 1.8\%  & 58.4 / 2.4 / 39.2  & $1.61\times 10^{-5}$ \\
+ & $2^4$    & 1.7480 & 1.7921 & 0.061 & 0.059 & 18.4\% & 0.0\%  & 70.2 / 7.0 / 22.8  & $3.98\times 10^{-29}$ \\
+ & $2^6$    & 1.7178 & 1.7717 & 0.200 & 0.167 & 44.6\% & 0.0\%  & 81.6 / 5.6 / 12.8  & $2.36\times 10^{-62}$ \\
+ & $2^8$    & 1.6994 & 1.7587 & 0.611 & 0.404 & 73.4\% & 0.0\%  & 88.2 / 5.2 / 6.6   & $3.26\times 10^{-92}$ \\
+ & $2^{10}$ & \textbf{1.6896} & 1.7537 & 1.515 & 0.758 & \textbf{84.8\%} & 0.0\% & \textbf{93.4 / 5.2 / 1.4} & $4.25\times 10^{-128}$ \\
+ & $2^{12}$ & 1.6861 & 1.7523 & 2.899 & 1.140 & 91.6\% & 0.0\%  & 93.6 / 5.4 / 1.0   & $1.60\times 10^{-131}$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}
+
+\subsection{Exact-Seed Component and ACP-Focus Ablation Study}
+\label{sec:ablation}
+
+To isolate every design component---unscaled $\PFTu$, idle-slot insertion, multi-order seeding, Stage-1 ACP widening, Stage-1 non-ACP tail pruning, and Stages~2--3---we ran a controlled 15-variant ablation using the \emph{exact same} deterministic seed schedule as Table~\ref{tab:suite_summary} across the exact first $2{,}000$ Random DAGs, all $1{,}000$ Gaussian Elimination DAGs, and all $1{,}000$ Epigenomics DAGs ($\capT=2^{10}, \mathrm{ops}_0=2$). Consequently, the \texttt{HMDS-Bl}, \texttt{HMDS}, and \texttt{Full 3-Stage} rows for Gaussian Elimination and Epigenomics match Table~\ref{tab:suite_summary} to all four decimal places. Table~\ref{tab:ablation} presents the full results:
+
+\begin{enumerate}
+    \item \textbf{Unscaled $\PFTu$ vs.\ Scaled $\PFTs$:} MSR row-scaling fires on $2.15\%$ of Random DAGs ($0.09\%$ of tasks), $11.10\%$ of GE DAGs ($0.35\%$ of tasks), and $10.90\%$ of Epigenomics DAGs ($0.36\%$ of tasks). Removing scaling inside HMDS alone changes average SLR negligibly ($0.00\%$ on Random and Epigenomics, $+0.01\%$ on GE; W/T/L $\le 0.4/99.3/0.3\%$). Keeping $\PFTu$ unscaled therefore acts primarily as a zero-cost \emph{correctness} fix restoring formal lower-bound admissibility (Lemma~\ref{lem:lb}) rather than a primary driver of average-case SLR reduction.
+    \item \textbf{Idle-slot insertion alone (\texttt{HMDS + Insertion}):} Replacing append-only placement with \textsc{EstInsertion} under HMDS's single order $\Oh$ accounts for roughly half of the total gain on Random ($+2.10\%$) and GE ($+1.92\%$) and $+0.94\%$ on Epigenomics, while \emph{reducing} mean expanded nodes by $3.4\%$--$8.8\%$ due to tighter incumbent bounds.
+    \item \textbf{Multi-order seeding and secondary order (\texttt{Full 3-Stage} vs.\ \texttt{Single-Order $\Oh$}):} List-only seeding (\texttt{Seeds 1--5 only}) lowers SLR by $3.53\%$--$4.91\%$ below HMDS-Bl in $154$--$180$ nodes. More directly, removing the five-seed portfolio and secondary order from the full search (\texttt{Single-Order $\Oh$}, which retains insertion, unscaled $\PFTu$, Stage-1 ACP widening $+$ tail pruning, and Stage-2 uniform $\lambda_0{+}1\%$ on $\Oh$ alone) degrades average SLR across all three suites: \texttt{Full 3-Stage} beats \texttt{Single-Order $\Oh$} on \textbf{$34.9\%$ vs.\ $13.1\%$} of Random ($p=1.22\times 10^{-46}$), \textbf{$19.5\%$ vs.\ $7.9\%$} of GE ($p=1.74\times 10^{-12}$), and \textbf{$32.1\%$ vs.\ $14.1\%$} of Epigenomics ($p=3.27\times 10^{-17}$).
+    \item \textbf{Separating ACP widening from non-ACP tail pruning:} Because setting $\mathrm{acp\_focused}=\mathrm{false}$ in Algorithm~\ref{alg:acp_dfbb} disables both Stage-1 ACP widening ($\mathrm{ops}_0{+}1, 1.5\lambda_0$) and Stage-1 non-ACP tail pruning ($\mathrm{idx} \ge \lfloor 2|V|/3 \rfloor$), we tested both mechanisms individually inside the full 3-stage scheduler:
+    \begin{itemize}
+        \item \emph{ACP widening alone} (\texttt{3-Stg, ACP widen only} vs.\ \texttt{3-Stg, no ACP, no tail}) is the dominant Stage-1 driver, winning \textbf{$17.5\%$ vs.\ $7.6\%$} on Random ($p=5.07\times 10^{-19}$), \textbf{$19.5\%$ vs.\ $5.1\%$} on GE ($p=5.03\times 10^{-21}$), and \textbf{$22.8\%$ vs.\ $6.6\%$} on Epigenomics ($p=4.85\times 10^{-22}$).
+        \item \emph{Non-ACP tail pruning on top of ACP widening} (\texttt{Full 3-Stage} vs.\ \texttt{3-Stg, ACP widen only}) reduces mean expanded nodes on all three suites and adds a statistically significant improvement on Random DAGs (\textbf{$16.7\%$ vs.\ $10.1\%$}, $p=9.72\times 10^{-9}$), while remaining near-neutral on GE ($10.4\%$ vs.\ $7.9\%$, $p=0.076$) and Epigenomics ($7.1\%$ vs.\ $9.6\%$, $p=0.063$).
+        \item \emph{Combined Stage-1 policy (ACP widening $+$ tail pruning)} (\texttt{Full 3-Stage} vs.\ \texttt{3-Stg, no ACP, no tail}) wins \textbf{$22.9\%$ vs.\ $7.0\%$} on Random ($p=1.50\times 10^{-40}$), \textbf{$20.4\%$ vs.\ $3.9\%$} on GE ($p=3.72\times 10^{-28}$), and \textbf{$20.1\%$ vs.\ $6.3\%$} on Epigenomics ($p=5.65\times 10^{-18}$). In single-stage isolation, \texttt{1-Stg ACP} beats \texttt{1-Stg Unif ($5\%$)} and \texttt{1-Stg Unif ($6\%$)} in average SLR on all three suites and matches \texttt{1-Stg Unif ($7.5\%$)} within $-0.11\%$ to $+0.01\%$ while expanding $7.7\%$--$20.4\%$ fewer nodes; Stage~2 then recovers late-depth non-ACP refinements pruned in Stage~1.
+    \end{itemize}
+    \item \textbf{Secondary-order Stage 3:} Comparing \texttt{Full 3-Stage} against \texttt{Stages 1+2} shows Stage~3 improves $14.7\%$ of Random ($p=6.28\times 10^{-89}$), $7.3\%$ of GE ($p=2.12\times 10^{-22}$), and $16.8\%$ of Epigenomics ($p=5.35\times 10^{-51}$) graphs with $0.0\%$ regressions.
+\end{enumerate}
+
+% --- TABLE 8: COMPLETE 15-VARIANT EXACT-SEED ABLATION ---
+\begin{table*}[!t]
+\centering
+\caption{Exact-Seed 15-Variant Component Ablation Across Random (Exact First $2{,}000$), Gaussian Elimination (Exact $1{,}000$), and Epigenomics (Exact $1{,}000$) at $\capT=2^{10}, \mathrm{ops}_0=2$. Relative Gains Are Reported vs.\ Standard HMDS}
+\label{tab:ablation}
+\footnotesize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+ & \multicolumn{3}{c}{\textbf{Random DAGs ($n=2{,}000$)}} & \multicolumn{3}{c}{\textbf{Gaussian Elim.\ ($n=1{,}000$)}} & \multicolumn{3}{c}{\textbf{Epigenomics ($n=1{,}000$)}} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}
+\textbf{Scheduler Variant} & \textbf{AvgSLR} & \textbf{vs.\ HMDS} & \textbf{Nodes} & \textbf{AvgSLR} & \textbf{vs.\ HMDS} & \textbf{Nodes} & \textbf{AvgSLR} & \textbf{vs.\ HMDS} & \textbf{Nodes} \\
+\midrule
+HMDS-Bl (append, $\PFTs$)             & 3.9092 & $-6.83\%$ & 32       & 3.3243 & $-8.43\%$  & 37       & 3.3937 & $-10.26\%$ & 37       \\
+HMDS (append, $\PFTs$, $\lambda=5\%$) & 3.6593 & $0.00\%$  & 20{,}566 & 3.0658 & $0.00\%$   & 17{,}631 & 3.0777 & $0.00\%$   & 14{,}331 \\
+HMDS + Unscaled $\PFTu$               & 3.6594 & $-0.00\%$ & 20{,}570 & 3.0655 & $+0.01\%$  & 17{,}651 & 3.0777 & $0.00\%$   & 14{,}344 \\
+HMDS + Insertion ($\PFTu, \Oh$)       & 3.5825 & $+2.10\%$ & 19{,}785 & 3.0070 & $+1.92\%$  & 17{,}024 & 3.0490 & $+0.94\%$  & 13{,}069 \\
+CPA-HS (Seeds 1--5 only)              & 3.7365 & $-2.11\%$ & 154      & 3.2069 & $-4.60\%$  & 180      & 3.2272 & $-4.86\%$  & 180      \\
+\midrule
+CPA-HS (1-Stg Uniform $\lambda=5\%$)  & 3.5540 & $+2.88\%$ & 19{,}226 & 3.0028 & $+2.06\%$  & 17{,}067 & 3.0366 & $+1.34\%$  & 12{,}108 \\
+CPA-HS (1-Stg Uniform $\lambda=6\%$)  & 3.5491 & $+3.01\%$ & 20{,}302 & 2.9910 & $+2.44\%$  & 18{,}466 & 3.0220 & $+1.81\%$  & 14{,}870 \\
+CPA-HS (1-Stg Uniform $\lambda=7.5\%$)& 3.5412 & $+3.23\%$ & 21{,}312 & 2.9816 & $+2.75\%$  & 20{,}128 & 3.0056 & $+2.34\%$  & 18{,}058 \\
+CPA-HS (1-Stg ACP+Tail, $\lambda_0=5\%$)& 3.5451 & $+3.12\%$ & 19{,}670 & 2.9823 & $+2.72\%$ & 17{,}759 & 3.0053 & $+2.35\%$ & 14{,}369 \\
+\midrule
+CPA-HS (Single-Order $\Oh$, no portf.)& 3.5385 & $+3.30\%$ & 21{,}780 & 2.9703 & $+3.11\%$  & 19{,}610 & 3.0013 & $+2.48\%$  & 17{,}804 \\
+CPA-HS (3-Stg, no ACP, no tail)       & 3.5330 & $+3.45\%$ & 21{,}458 & 2.9830 & $+2.70\%$  & 19{,}717 & 3.0017 & $+2.47\%$  & 17{,}366 \\
+CPA-HS (3-Stg, Tail prune only)       & 3.5223 & $+3.74\%$ & 21{,}307 & 2.9776 & $+2.88\%$  & 19{,}462 & 3.0008 & $+2.50\%$  & 17{,}161 \\
+CPA-HS (3-Stg, ACP widen only)        & 3.5194 & $+3.82\%$ & 22{,}003 & 2.9668 & $+3.23\%$  & 20{,}202 & 2.9842 & $+3.04\%$  & 18{,}372 \\
+CPA-HS (Stages 1+2, no Stage 3)       & 3.5229 & $+3.73\%$ & 18{,}442 & 2.9692 & $+3.15\%$  & 16{,}932 & 2.9993 & $+2.55\%$  & 15{,}146 \\
+\textbf{CPA-HS (Full 3-Stage)}        & \textbf{3.5107} & $\mathbf{+4.06\%}$ & \textbf{21{,}830} & \textbf{2.9633} & $\mathbf{+3.35\%}$ & \textbf{20{,}002} & \textbf{2.9836} & $\mathbf{+3.06\%}$ & \textbf{18{,}072} \\
+\midrule
+\multicolumn{10}{@{}l}{\scriptsize \textbf{Key Direct Head-to-Head (W/T/L\%, two-sided sign test):} Full vs.\ Single-Order $\Oh$: \textbf{34.9/52.0/13.1} (Random, $p=1.2\times 10^{-46}$), \textbf{19.5/72.6/7.9} (GE, $p=1.7\times 10^{-12}$), \textbf{32.1/53.8/14.1} (Epi, $p=3.3\times 10^{-17}$).} \\
+\multicolumn{10}{@{}l}{\scriptsize ACP widen only vs.\ no ACP/no tail: \textbf{17.5/74.9/7.6} (Random), \textbf{19.5/75.4/5.1} (GE), \textbf{22.8/70.6/6.6} (Epi; all $p \le 5.1\times 10^{-19}$). \; Full vs.\ no ACP/no tail: \textbf{22.9/70.0/7.0} (Random), \textbf{20.4/75.7/3.9} (GE), \textbf{20.1/73.6/6.3} (Epi; all $p \le 5.7\times 10^{-18}$).} \\
+\multicolumn{10}{@{}l}{\scriptsize Full vs.\ ACP widen only (marginal tail pruning): \textbf{16.7/73.2/10.1} (Random, $p=9.7\times 10^{-9}$), 10.4/81.7/7.9 (GE, $p=0.076$), 7.1/83.3/9.6 (Epi, $p=0.063$). \; MSR scaling incidence: $2.15\%$ Random, $11.10\%$ GE, $10.90\%$ Epi.} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}
+
+% =========================================================================
+\section{Threats to Validity and Limitations}
+\label{sec:limitations}
+
+\begin{itemize}
+    \item \textbf{Bounded heuristic, not exact:} CPA-HS provides no global optimality guarantee, and its never-worse-than-HMDS-Bl property is empirical for $\capT \ge 5$ (and fails at $\capT \le 4$ when Seed~5 is skipped). Reordering Seed~5 to execute first would enforce dominance for all $\capT \ge 1$ (up to tie-breaking).
+    \item \textbf{Small-budget overhead and equal-time scope:} Computing two PFT tables and scanning interval lists causes notable equal-time loss rates at $\capT \le 2^2$ on GE and up to $\capT = 2^4$ on Epigenomics. In addition, our equal-time sweep covers both structured workflow families across all seven budgets ($\capT \in \{2^1,\dots,2^{12}\}$), whereas Random DAGs were evaluated at equal node budget (where CPA-HS's overhead is $1.13\times$ HMDS on the first $1{,}000$ instances).
+    \item \textbf{Baseline reproducibility gap:} As audited in Section~\ref{sec:setup_audit}, our non-HMDS baseline pairwise counts differ from Table~2 of~\cite{senapati2021hmds} due to insertion-vs.-append asymmetry, unspecified random-DAG edge density, and our one-step child-EFT lookahead PALG variant.
+    \item \textbf{Single-path ACP tracing and large-suite size:} \textsc{UpdateACP} marks only one tight backward chain, ignoring tied parallel critical paths, and our large-DAG suite ($n=108$) evaluates a single $(\mathrm{CCR}, \beta)$ point. Finally, the overlay network model assumes contention-free links~\cite{senapati2021hmds}.
+\end{itemize}
+
+% =========================================================================
+\section{Conclusion and Future Work}
+\label{sec:conclusion}
+
+We presented CPA-HS, a deterministic, bounded-effort hybrid DAG scheduler that strengthens the HMDS framework through four coordinated mechanisms: unscaled admissible lower bounding ($\PFTu$), idle-slot insertion, a five-seed multi-order portfolio, and a three-stage cumulative-budget DFBB search combining dynamic single-path critical-path ($\ACP$) widening with non-ACP tail pruning. Across $152{,}108$ random and real-world scientific workflow DAGs, CPA-HS achieves the lowest average SLR among all eight compared schedulers, cutting average SLR $3.06\%$--$5.63\%$ below HMDS and up to $15.82\%$ below HEFT. Single-threaded equal-wall-clock-time benchmarks on Gaussian Elimination and Epigenomics confirm that CPA-HS maintains lower average SLR at every tested budget and wins decisively at moderate-to-standard budgets ($\capT \ge 2^4$ on GE; $\capT \ge 2^8$ on Epigenomics, reaching $57.0\%$ vs.\ $1.2\%$ and $93.4\%$ vs.\ $1.4\%$ at $\capT=2^{10}$). An exact-seed 4{,}000-DAG ablation separately confirms measurable, statistically significant gains from idle-slot insertion, multi-order seeding, Stage-1 ACP widening, and secondary-order Stage-3 search, with non-ACP tail pruning providing an additional gain on Random DAGs while trimming node counts.
+
+Future work includes: (i)~moving Seed~5 (HMDS-Bl) to Seed~1 to guarantee dominance down to $\capT=1$; (ii)~extending \textsc{UpdateACP} to mark all near-critical paths within a slack margin; (iii)~aligning our PALG implementation strictly to~\cite{alebrahim2017palg}, extending equal-time sweeps to Random DAGs, and expanding the large-DAG suite across multiple $(\mathrm{CCR}, \beta)$ points; and (iv)~evaluating CPA-HS on contention-aware networks and real-time energy-constrained embedded benchmarks (such as the DECM traction-control case study of~\cite{senapati2021hmds}).
+
+\section*{Code and Data Availability}
+The complete C++17 source code for CPA-HS, all seven baseline schedulers, the benchmark harness, the 15-variant exact-seed ablation driver, and raw CSV/report artifacts are publicly available at \url{https://github.com/thedevsumit/Optimization-of-DAG-Scheduling-on-Heterogenous-Distributed-Systems}.
+
+\FloatBarrier
+% =========================================================================
+\begin{thebibliography}{10}
+\bibitem{senapati2021hmds}
+D.~Senapati, A.~Sarkar, and C.~Karfa, ``HMDS: A makespan minimizing DAG scheduler for heterogeneous distributed systems,'' \emph{ACM Trans. Embedded Comput. Syst.}, vol.~20, no.~5s, Art.~no.~106, Sep.~2021, doi: 10.1145/3477037.
+
+\bibitem{topcuoglu2002heft}
+H.~Topcuoglu, S.~Hariri, and M.-Y.~Wu, ``Performance-effective and low-complexity task scheduling for heterogeneous computing,'' \emph{IEEE Trans. Parallel Distrib. Syst.}, vol.~13, no.~3, pp.~260--274, Mar.~2002.
+
+\bibitem{arabnejad2014peft}
+H.~Arabnejad and J.~G.~Barbosa, ``List scheduling algorithm for heterogeneous systems by an optimistic cost table,'' \emph{IEEE Trans. Parallel Distrib. Syst.}, vol.~25, no.~3, pp.~682--694, Mar.~2014.
+
+\bibitem{ullman1975np}
+J.~D.~Ullman, ``NP-complete scheduling problems,'' \emph{J. Comput. Syst. Sci.}, vol.~10, no.~3, pp.~384--393, 1975.
+
+\bibitem{canon2008robustness}
+L.-C.~Canon, E.~Jeannot, R.~Sakellariou, and W.~Zheng, ``Comparative evaluation of the robustness of DAG scheduling heuristics,'' in \emph{Grid Computing}, Springer, 2008, pp.~73--84.
+
+\bibitem{alebrahim2017palg}
+S.~AlEbrahim and I.~Ahmad, ``Task scheduling for heterogeneous computing systems,'' \emph{J. Supercomput.}, vol.~73, no.~6, pp.~2313--2338, 2017.
+
+\bibitem{djigal2019ppts}
+H.~Djigal, J.~Feng, and J.~Lu, ``Task scheduling for heterogeneous computing using a predict cost matrix,'' in \emph{Proc. 48th Int. Conf. Parallel Processing: Workshops (ICPP)}, ACM, 2019, pp.~1--10.
+
+\bibitem{zhao2019psls}
+Y.~Zhao, S.~Cao, and L.~Yan, ``List scheduling algorithm based on pre-scheduling for heterogeneous computing,'' in \emph{Proc. IEEE ISPA/BDCloud/SustainCom/SocialCom}, 2019, pp.~588--595.
+
+\bibitem{lelis2013dfbb}
+L.~H.~S.~Lelis, L.~Otten, and R.~Dechter, ``Predicting the size of depth-first branch and bound search trees,'' in \emph{Proc. 23rd Int. Joint Conf. Artificial Intelligence (IJCAI)}, 2013, pp.~594--600.
+
+\bibitem{juve2013workflows}
+G.~Juve, A.~Chervenak, E.~Deelman, S.~Bharathi, G.~Mehta, and K.~Vahi, ``Characterizing and profiling scientific workflows,'' \emph{Future Gener. Comput. Syst.}, vol.~29, no.~3, pp.~682--692, 2013.
+\end{thebibliography}
+
+\end{document}

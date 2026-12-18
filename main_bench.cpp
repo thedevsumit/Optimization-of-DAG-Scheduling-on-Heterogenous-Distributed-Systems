@@ -300,16 +300,34 @@ static double mean_rt(const vector<const Row*>& rs, int a) {
     for (auto* r : rs) s += r->rt[a];
     return rs.empty() ? 0 : s / rs.size();
 }
-static double sign_test_p(long long w, long long l) {
+static string format_sign_test_p(long long w, long long l) {
     long long n = w + l;
-    if (n == 0) return 1.0;
+    if (n == 0) return "1.00e+00";
     long long m = max(w, l);
-    double ln2 = log(2.0), acc = 0;
+    double ln2 = log(2.0);
+    auto log_pmf = [&](long long k) {
+        return lgamma((double)n + 1.0) - lgamma((double)k + 1.0)
+               - lgamma((double)(n - k) + 1.0) - n * ln2;
+    };
+    double lp_max = log_pmf(m);
+    double sum_rel = 0.0;
     for (long long k = m; k <= n; ++k) {
-        double lp = lgamma((double)n + 1) - lgamma((double)k + 1) - lgamma((double)(n - k) + 1) - n * ln2;
-        acc += exp(lp);
+        double d = log_pmf(k) - lp_max;
+        if (d < -50.0) break;
+        sum_rel += exp(d);
     }
-    return min(1.0, 2.0 * acc);
+    double log_p = min(0.0, ln2 + lp_max + log(sum_rel));
+    char buf[64];
+    if (log_p > -700.0) {
+        snprintf(buf, sizeof(buf), "%.2e", exp(log_p));
+    } else {
+        double log10_p = log_p / log(10.0);
+        long long exp10 = (long long)floor(log10_p);
+        double mant = pow(10.0, log10_p - (double)exp10);
+        if (mant >= 9.995) { mant /= 10.0; ++exp10; }
+        snprintf(buf, sizeof(buf), "%.2fe%lld", mant, exp10);
+    }
+    return buf;
 }
 static string pct(long long x, long long n) {
     char b[32];
@@ -350,8 +368,7 @@ static void print_vs(const vector<const Row*>& rs, const string& label, ostream&
     for (int a : {A_HEFT, A_PEFT, A_PALG, A_PPTS, A_PSLS, A_HMDSBL, A_HMDS}) {
         WTL x = pairwise(rs, A_CPAHS, a);
         double sa = mean_slr(rs, a);
-        char p[32];
-        snprintf(p, 32, "%.2e", sign_test_p(x.w, x.l));
+        string p = format_sign_test_p(x.w, x.l);
         os << left << setw(10) << ANAME[a] << setw(9) << pct(x.w, n) << setw(9) << pct(x.t, n) << setw(9)
            << pct(x.l, n) << fixed << setprecision(4) << setw(12) << sa << setprecision(2) << setw(13)
            << (100.0 * (sa - sc) / sa) << setw(14) << (100.0 * (sa - sc) / sc) << p << "\n";
@@ -480,22 +497,33 @@ struct ExpRec {
 static const long long CAP_INF = 1LL << 40;
 
 static ExpRec exp_run(const DAG& g, double cpmin, int exp, int algo, int rep, int ops, double lam,
-                      long long capT, double deadline_us = 0) {
+                      long long capT, double deadline_us = -1.0) {
     ExpRec x;
     x.exp = exp; x.algo = algo; x.V = g.V; x.rep = rep; x.ops = ops; x.lam = lam; x.capT = capT;
     ScheduleResult R;
-    auto t0 = chrono::steady_clock::now();
-    if (algo == X_CPA) {
-        R = run_CPA_HS(g, capT, ops, lam);
-        x.exhausted = R.nodes < capT * (long long)g.V;
+    if (algo == X_BL) {
+        const int K = 32;
+        auto t0 = chrono::steady_clock::now();
+        for (int k = 0; k < K; ++k) {
+            HMDSEngine e(g, {1, lam, 0.1, capT});
+            R = e.run();
+            x.exhausted = !e.stop;
+        }
+        x.rt_us = chrono::duration<double, micro>(chrono::steady_clock::now() - t0).count() / K;
     } else {
-        Cfg c{algo == X_BL ? 1 : ops, lam, 0.1, capT};
-        HMDSEngine e(g, c);
-        e.deadline_us = deadline_us;
-        R = e.run();
-        x.exhausted = !e.stop;
+        auto t0 = chrono::steady_clock::now();
+        if (algo == X_CPA) {
+            R = run_CPA_HS(g, capT, ops, lam);
+            x.exhausted = R.nodes < capT * (long long)g.V;
+        } else {
+            Cfg c{ops, lam, 0.1, capT};
+            HMDSEngine e(g, c);
+            e.deadline_us = deadline_us;
+            R = e.run();
+            x.exhausted = !e.stop;
+        }
+        x.rt_us = chrono::duration<double, micro>(chrono::steady_clock::now() - t0).count();
     }
-    x.rt_us = chrono::duration<double, micro>(chrono::steady_clock::now() - t0).count();
     x.ms = R.makespan;
     x.slr = R.makespan / cpmin;
     x.nodes = R.nodes;
@@ -718,7 +746,7 @@ static void run_experiments(const ExpCfg& X, uint64_t seed, const Lists& Ls) {
             WTL x = wtl(sel(4, X_CPA, o, 100.0, X.capT4, -1), sel(4, X_HMDS, o, 100.0, X.capT4, -1));
             long long n = x.w + x.t + x.l;
             os << "ops=" << o << "  " << pct(x.w, n) << " / " << pct(x.t, n) << " / " << pct(x.l, n)
-               << "   sign-test p=" << scientific << setprecision(2) << sign_test_p(x.w, x.l) << fixed << "\n";
+               << "   sign-test p=" << format_sign_test_p(x.w, x.l) << "\n";
         }
     }
 
@@ -760,7 +788,7 @@ static void run_experiments(const ExpCfg& X, uint64_t seed, const Lists& Ls) {
             WTL x = wtl(sel(5, X_CPA, 2, l, X.capT5, -1), sel(5, X_HMDS, 2, l, X.capT5, -1));
             long long n = x.w + x.t + x.l;
             os << "lambda=" << setw(4) << fmt(l, 0) << pct(x.w, n) << " / " << pct(x.t, n) << " / " << pct(x.l, n)
-               << "   p=" << scientific << setprecision(2) << sign_test_p(x.w, x.l) << fixed << "\n";
+               << "   p=" << format_sign_test_p(x.w, x.l) << "\n";
         }
     }
 
@@ -806,20 +834,22 @@ static void run_experiments(const ExpCfg& X, uint64_t seed, const Lists& Ls) {
             WTL x = wtl(sel(6, X_CPA, 2, 5.0, c, -1), sel(6, X_HMDS, 2, 5.0, c, -1));
             long long n = x.w + x.t + x.l;
             os << "capT=" << setw(6) << cap_label(c) << pct(x.w, n) << " / " << pct(x.t, n) << " / " << pct(x.l, n)
-               << "   p=" << scientific << setprecision(2) << sign_test_p(x.w, x.l) << fixed << "\n";
+               << "   p=" << format_sign_test_p(x.w, x.l) << "\n";
         }
         os << "\n-- 6e: TIME-MATCHED: HMDS (uncapped nodes) gets the wall-clock time CPA_HS used; lambda=5% --\n";
         os << "mean SLR (all sizes) and W/T/L of CPA_HS vs time-matched HMDS\n";
         os << left << setw(8) << "capT" << setw(11) << "CPA SLR" << setw(11) << "HMDS_tm" << setw(12) << "CPA ms"
-           << setw(12) << "HMDS_tm ms" << setw(12) << "HMDS done%" << "W/T/L %  (p)\n";
+           << setw(12) << "HMDS_tm ms" << setw(12) << "HMDS done%" << setw(11) << "CPA>Bl%" << "W/T/L %  (p)\n";
+        auto bl6 = sel(6, X_BL, 1, 5.0, 0, -1);
         for (long long c : CAPS6) {
             auto a = sel(66, X_CPA, 2, 5.0, c, -1), b = sel(66, X_HMDS_TM, 2, 5.0, c, -1);
             WTL x = wtl(a, b);
+            WTL xbl = wtl(a, bl6);
             long long n = x.w + x.t + x.l;
             os << left << setw(8) << cap_label(c) << setw(11) << fmt(mslr(a), 4) << setw(11) << fmt(mslr(b), 4)
-               << setw(12) << fmt(mrt(a) / 1000.0, 2) << setw(12) << fmt(mrt(b) / 1000.0, 2) << setw(12)
-               << fmt(pexh(b), 1) << pct(x.w, n) << "/" << pct(x.t, n) << "/" << pct(x.l, n) << "  ("
-               << scientific << setprecision(1) << sign_test_p(x.w, x.l) << fixed << ")\n";
+               << setw(12) << fmt(mrt(a) / 1000.0, 3) << setw(12) << fmt(mrt(b) / 1000.0, 3) << setw(12)
+               << fmt(pexh(b), 1) << setw(11) << pct(xbl.l, n) << pct(x.w, n) << "/" << pct(x.t, n) << "/" << pct(x.l, n) << "  ("
+               << format_sign_test_p(x.w, x.l) << ")\n";
         }
         os << "('HMDS done%' = share of runs where HMDS exhausted its own pruned tree before the deadline. "
               "If high, extra time cannot help HMDS and CPA-HS's gain is structural, not a time advantage.)\n";
