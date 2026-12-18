@@ -1,7 +1,6 @@
 // =============================================================================
 // common.hpp  --  Shared Problem Model, DAG Structure, EST Slot-Insertion
 //                 Helpers, Verifier, and Declarations for All 8 Algorithms
-//                 (Assigned to Student 3 alongside ppts.cpp)
 // =============================================================================
 #ifndef COMMON_HPP
 #define COMMON_HPP

@@ -1,7 +1,6 @@
 // =============================================================================
 // ppts.cpp  --  Algorithm 4: PPTS (Predict Priority Task Scheduling)
 //               Reference: Djigal et al., IEEE TPDS / ICPP 2019 [12]
-//               Assigned to: Student 3 (alongside common.hpp)
 // =============================================================================
 #include "common.hpp"
 

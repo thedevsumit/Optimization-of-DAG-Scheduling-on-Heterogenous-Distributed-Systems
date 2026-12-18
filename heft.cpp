@@ -1,7 +1,6 @@
 // =============================================================================
 // heft.cpp  --  Algorithm 1: HEFT (Heterogeneous Earliest Finish Time)
 //               Reference: Topcuoglu et al., IEEE TPDS 2002 [35]
-//               Assigned to: Student 1 (alongside palg.cpp)
 // =============================================================================
 #include "common.hpp"
 

@@ -1,7 +1,6 @@
 // =============================================================================
 // hmds.cpp  --  Algorithm 7: HMDS (Bounded Depth-First Branch-and-Bound)
 //               Reference: Senapati, Sarkar, Karfa, ACM TECS 2021 (Alg. 1, 3, 4)
-//               Assigned to: Student 4 (alongside hmds_bl.cpp)
 // =============================================================================
 #include "common.hpp"
 

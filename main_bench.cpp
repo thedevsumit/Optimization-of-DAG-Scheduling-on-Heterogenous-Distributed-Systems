@@ -2,7 +2,6 @@
 // main_bench.cpp  --  DAG Generators (Random, Gaussian Elimination, Epigenomics),
 //                     Benchmark Harness for 8 Algorithms, Experiments 4-6,
 //                     and Paper-Style Statistical Reporting
-//                     Assigned to: Student 5 (alongside cpa_hs.cpp)
 // =============================================================================
 #include "common.hpp"
 

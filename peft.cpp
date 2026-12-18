@@ -1,7 +1,6 @@
 // =============================================================================
 // peft.cpp  --  Algorithm 2: PEFT (Predict Earliest Finish Time)
 //               Reference: Arabnejad & Barbosa, IEEE TPDS 2014 [3]
-//               Assigned to: Student 2 (alongside psls.cpp)
 // =============================================================================
 #include "common.hpp"
 

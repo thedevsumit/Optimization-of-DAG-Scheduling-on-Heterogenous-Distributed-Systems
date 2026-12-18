@@ -1,7 +1,6 @@
 // =============================================================================
 // psls.cpp  --  Algorithm 5: PSLS (Pre-scheduling Guided Lookahead Scheduler)
 //               Reference: Zhao et al., IEEE ISPA 2019 [44]
-//               Assigned to: Student 2 (alongside peft.cpp)
 // =============================================================================
 #include "common.hpp"
 

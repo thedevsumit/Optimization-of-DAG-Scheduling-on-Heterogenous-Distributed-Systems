@@ -1,7 +1,6 @@
 // =============================================================================
 // palg.cpp  --  Algorithm 3: PALG (Lookahead Child-EFT List Scheduler)
 //               Reference: AlEbrahim & Ahmad, J. Supercomputing 2017 [2]
-//               Assigned to: Student 1 (alongside heft.cpp)
 // =============================================================================
 #include "common.hpp"
 

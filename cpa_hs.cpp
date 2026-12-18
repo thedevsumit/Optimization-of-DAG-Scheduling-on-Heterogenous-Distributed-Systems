@@ -3,7 +3,6 @@
 //                 1. Unscaled Admissible PFT Lower Bound (fixes MSR scaling inflation)
 //                 2. Idle-Slot Insertion EST (reclaims communication-induced idle gaps)
 //                 3. Multi-Order Initial Seed + Multi-Stage ACP-Guided DFBB within capT * |V|
-//                 Assigned to: Student 5 (alongside main_bench.cpp)
 // =============================================================================
 #include "common.hpp"
 
