@@ -2,7 +2,7 @@
 
 CPA-HS is a deterministic, bounded-search static scheduler that maps a task DAG onto fully connected heterogeneous processors to minimize makespan. It extends the depth-first branch-and-bound (DFBB) framework of **HMDS** (Senapati, Sarkar, Karfa, ACM TECS 2021) with:
 
-1. **Admissible lower bound kept intact.** HMDS rescales its predicted-finish-time (PFT) table to repair rank order, which breaks its own lower-bound proof. CPA-HS keeps the unscaled table (`PFT_u`) for pruning and repairs only the scalar priority keys.
+1. **Admissible lower bound kept intact (theoretical correctness fix).** HMDS rescales its predicted-finish-time (PFT) table to repair rank order, which breaks its own lower-bound proof. CPA-HS keeps the unscaled table (`PFT_u`) for pruning and repairs only the scalar priority keys; empirically this is a zero-cost admissibility fix (~0.00%–0.01% average SLR impact), not a primary driver of makespan reduction.
 2. **Idle-slot insertion.** Tasks can be placed into idle gaps on a processor instead of only appended at the end.
 3. **Multi-order seed portfolio.** Five greedy schedules (three task orderings, with and without insertion) give a strong starting incumbent. Seed 5 reproduces HMDS-Bl up to tie-breaking whenever `capT >= 5` (smaller budgets skip Seed 5 because Seeds 1–4 consume `4|V|` nodes), so CPA-HS empirically matches or beats HMDS-Bl at standard budgets.
 4. **Three-stage, critical-path-guided DFBB** under a fixed cumulative node budget `capT * |V|`:
@@ -46,19 +46,25 @@ Mirrors the HMDS paper where possible (`ops = 2`, `lambda = 5%`, `capT = 1024`, 
 
 | Suite | SLR gain over HMDS | CPA-HS better / equal / worse than HMDS | Single-Threaded Runtime (HMDS vs. CPA-HS, i5-13420H) |
 |---|---|---|---|
-| Random (150,000) | 4.01% | 62.8% / 32.2% / 5.0% | 3.36 ms vs. 3.79 ms (first 1,000) |
-| Gaussian elim. (1,000) | 3.35% | 55.1% / 40.9% / 4.0% | 1.68 ms vs. 2.37 ms |
-| Gaussian elim. large (108) | 5.63% | 87.0% / 10.2% / 2.8% | 5.76 ms vs. 10.15 ms |
-| Epigenomics (1,000) | 3.06% | 62.6% / 31.1% / 6.3% | 1.35 ms vs. 2.21 ms |
+| Random (150,000) | 4.01% | 62.8% / 32.2% / 5.0% | 3.00 ms vs. 3.35 ms |
+| Gaussian elim. (1,000) | 3.35% | 55.1% / 40.9% / 4.0% | 1.59 ms vs. 2.26 ms |
+| Gaussian elim. large (108) | 5.63% | 87.0% / 10.2% / 2.8% | 5.27 ms vs. 9.63 ms |
+| Epigenomics (1,000) | 3.06% | 62.6% / 31.1% / 6.3% | 1.32 ms vs. 2.14 ms |
 
 On random DAGs, average SLR is **3.5325** (CPA-HS) vs. 3.6578 (PSLS), 3.6799 (HMDS), 3.8779 (PEFT), 3.8846 (PALG), 3.9031 (HEFT), 3.9230 (PPTS), and 3.9268 (HMDS-Bl, 0.0% worse).
 
-### Equal-wall-clock-time fairness (`lambda = 5%`, i5-13420H, `--threads 1`)
+**Held-out seed validation (`--seed 12345`, 3,108 DAGs, `--threads 1`):** CPA-HS again ranks #1 across all eight schedulers with 0.0% HMDS-Bl regressions, reducing average SLR below HMDS by 3.75% on Random (`n=1,000`, 63.2/32.3/4.5%), 3.50% on GE (`n=1,000`, 56.4/40.1/3.5%), 5.30% on GE-Large (`n=108`, 82.4/16.7/0.9%), and 3.98% on Epigenomics (`n=1,000`, 64.1/29.5/6.4%; all `p <= 1.5e-25`).
+
+### Equal wall-clock deadline fairness — time-capped HMDS (`lambda = 5%`, `|P|=4, CCR=0.5, beta=0.75`, i5-13420H, `--threads 1`)
+
+Uncapped HMDS is given a wall-clock deadline equal to CPA-HS's measured runtime on each graph (i.e., HMDS receives *at most* CPA-HS's time and stops early whenever its pruned search tree finishes).
 
 - **Gaussian Elimination (`experiments_report_ge.txt`, n=500):** CPA-HS achieves lower mean SLR at all 7 budgets (`2^1..2^12`), winning **55.4% / 37.0% / 7.6%** at `capT = 2^4` and **57.0% / 41.8% / 1.2%** at `capT = 2^10` (0.944 ms vs. 0.647 ms; HMDS exhausts its pruned tree before the deadline on 74.2% of graphs). At `2^1` and `2^2`, losses are 32.0% and 25.6%, and skipping Seed 5 causes 11.8% / 2.0% regressions vs. HMDS-Bl.
-- **Epigenomics (`experiments_report_epi.txt`, n=500):** CPA-HS achieves lower mean SLR at all 7 budgets, with losses dropping from 40.6% (`2^1`) and 22.8% (`2^4`) to 6.6% (`2^8`), **93.4% / 5.2% / 1.4%** at `capT = 2^10` (1.515 ms vs. 0.758 ms; 84.8% HMDS exhaustion), and **93.6% / 5.4% / 1.0%** at `2^12`.
+- **Epigenomics (`experiments_report_epi.txt`, n=500, fixed `|P|=4, CCR=0.5, beta=0.75`):** CPA-HS achieves lower mean SLR at all 7 budgets, with losses dropping from 40.6% (`2^1`) and 22.8% (`2^4`) to 6.6% (`2^8`), **93.4% / 5.2% / 1.4%** at `capT = 2^10` (1.515 ms vs. 0.758 ms; 84.8% HMDS exhaustion), and **93.6% / 5.4% / 1.0%** at `2^12`. *(Across the full 1,000-graph Epigenomics parameter grid, CPA-HS vs. HMDS is 62.6% / 31.1% / 6.3%.)*
 
 ### Exact-seed 15-variant component ablation (4,000 DAGs)
+
+- **Approximate ~4% Random-DAG gain decomposition over HMDS:** idle-slot insertion alone (`HMDS + Insertion`) contributes **+2.10%** (~half of the total gain), multi-order seeding + secondary order adds **~0.7–0.8%**, and Stage-1 ACP widening + multi-stage search adds **~1.1%** (while unscaled `PFT_u` alone is `0.00%`, serving as a formal admissibility fix).
 
 - **Multi-order seeding + secondary order (`Full 3-Stage` vs. `Single-Order O_h`):** 34.9/52.0/13.1% Random (`p=1.2e-46`), 19.5/72.6/7.9% GE (`p=1.7e-12`), 32.1/53.8/14.1% Epigenomics (`p=3.3e-17`).
 - **ACP widening alone (`3-Stg ACP widen only` vs. `3-Stg no ACP/no tail`):** 17.5/74.9/7.6% Random, 19.5/75.4/5.1% GE, 22.8/70.6/6.6% Epigenomics (all `p <= 5.1e-19`).
@@ -83,7 +89,7 @@ g++ -O3 -std=c++17 -fopenmp ablation.cpp hmds.cpp hmds_bl.cpp -o ablation
 
 - **Coarse-clock equal-time & ASD bug fix:** Earlier Windows/MinGW runs (`experiments_report_ge.txt` v1) suffered from coarse timer ticks rounding sub-millisecond runs to `0 us` (causing `HMDS_Bl` ASD blowups in Exp 5b and disabling `HMDS_tm`'s deadline when `deadline_us == 0` in `hmds.cpp`, artificially producing 54.2% / 47.0% losses at `capT = 2^1, 2^2`). This was fixed by using `deadline_us = -1.0` as the uncapped sentinel, polling every 8 nodes for deadlines `< 500 us`, averaging `HMDS_Bl` over `K = 32` repetitions in `exp_run`, and running all timing benchmarks on native Linux (`CLOCK_MONOTONIC`).
 - **Sign-test underflow fix:** Replaced naive `exp(lp)` summation with log-sum-exp formatting (`format_sign_test_p`) so large-sample `p`-values never underflow to `0.00e+000`.
-- **Edge-case guards:** Added `key > 1e-12` guards before MSR division in `cpa_hs.cpp` and `hmds.cpp`, and `!onAcp` visited checks in `updateAcp` to prevent cycles on zero-WCET dummy nodes.
+- **Defensive edge-case guards:** Added `key > 1e-12` guards before MSR division in `cpa_hs.cpp` and `hmds.cpp`, and `!onAcp` visited checks in `updateAcp` as defensive safeguards for general DAG inputs containing zero-WCET dummy tasks (not triggered by our benchmark generators, which clamp all WCETs to `>= 1.0`).
 
 ## Limitations
 

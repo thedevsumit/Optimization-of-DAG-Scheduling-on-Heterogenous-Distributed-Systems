@@ -1,0 +1,23 @@
+# Editor / IDE
+.vscode/
+
+# Compiled binaries
+hmds_bench
+hmds_bench.exe
+ablation
+*.exe
+*.out
+
+# LaTeX build artifacts
+*.aux
+*.log
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.toc
+
+# Temporary benchmark outputs
+tmp_*.csv
+tmp_*.txt
+val_*.csv
+val_*.txt
